@@ -1,0 +1,33 @@
+{
+  "version": "editorial-2026-10-v3-readable-hooks",
+  "words_per_minute": 81.0,
+  "first_word_delay": 0,
+  "trailing_gap": 1.0,
+  "pauses": [
+    {
+      "start": 4.0,
+      "duration": 1.0
+    },
+    {
+      "start": 9.0,
+      "duration": 1.0
+    },
+    {
+      "start": 14.0,
+      "duration": 1.0
+    }
+  ],
+  "flags": [
+    "gemini_transcript_disagrees_with_audio"
+  ],
+  "hook_score": 46,
+  "hook_band": "WEAK",
+  "hook_formula": "Unclassified",
+  "hook_weakest": "SPECIFICITY",
+  "low_confidence_word_fraction": null,
+  "automatic_ready": false,
+  "note": "Local heuristics; not a prediction of reach or retention.",
+  "caption_source": "local_whisper_selected_range",
+  "caption_verification": "completed",
+  "gemini_transcript_agreement": 0.167
+}

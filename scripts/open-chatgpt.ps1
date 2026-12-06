@@ -4,7 +4,7 @@ Set-Location -LiteralPath $cliperRoot
 
 Write-Host "==========================================================" -ForegroundColor Cyan
 Write-Host " Opening ChatGPT in CLIPER's Existing Browser Session     " -ForegroundColor Green
-Write-Host " Profile: data/browsers/chatgpt-profile                   " -ForegroundColor Yellow
+Write-Host " Profile: data/browsers/bro-1                             " -ForegroundColor Yellow
 Write-Host " URL:     https://chatgpt.com/                            " -ForegroundColor White
 Write-Host "==========================================================" -ForegroundColor Cyan
 Write-Host "Your saved ChatGPT login and conversation history are active."

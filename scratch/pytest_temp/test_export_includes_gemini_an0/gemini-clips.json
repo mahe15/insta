@@ -1,0 +1,48 @@
+{
+  "source_url": "https://www.youtube.com/watch?v=abcdefghijk",
+  "accessible": true,
+  "access_note": "Video accessed",
+  "language": "en",
+  "clips": [
+    {
+      "start": 10,
+      "end": 30,
+      "title": "Test demand before building your idea",
+      "reason": "Complete practical lesson",
+      "ratings": {
+        "hook": 90,
+        "payoff": 90,
+        "standalone": 90,
+        "emotion": 90,
+        "usefulness": 90
+      },
+      "transcript": "Test one useful idea first. Ask someone what they actually need. Build the smallest thing that helps. Use their feedback to improve it.",
+      "captions": [
+        {
+          "start": 10,
+          "end": 14,
+          "text": "Test one useful idea first.",
+          "words": []
+        },
+        {
+          "start": 15,
+          "end": 19,
+          "text": "Ask someone what they actually need.",
+          "words": []
+        },
+        {
+          "start": 20,
+          "end": 24,
+          "text": "Build the smallest thing that helps.",
+          "words": []
+        },
+        {
+          "start": 25,
+          "end": 29,
+          "text": "Use their feedback to improve it.",
+          "words": []
+        }
+      ]
+    }
+  ]
+}

@@ -648,7 +648,9 @@ class Controller:
         async def publish_notify(post, message):
             if post["chat"]:
                 await self.app.bot.send_message(post["chat"], message)
+        from cliper.instagram_graph import InstagramAccountStore, run_token_refresh_loop
         self.publisher_task = asyncio.create_task(InstagramPublisher(self.controls.publications, cfg=self.cfg).run(publish_notify))
+        self.ig_refresh_task = asyncio.create_task(run_token_refresh_loop(InstagramAccountStore(self.store)))
         self.yt_publisher_task = asyncio.create_task(YouTubePublisher(self.controls.publications, cfg=self.cfg).run(publish_notify))
         self.x_publisher_task = asyncio.create_task(XTwitterPublisher(self.controls.publications, cfg=self.cfg).run(publish_notify))
         self.tiktok_publisher_task = asyncio.create_task(TikTokPublisher(self.controls.publications, cfg=self.cfg).run(publish_notify))
@@ -657,7 +659,7 @@ class Controller:
         self.x_task = asyncio.create_task(XWorker(self.cfg, self.store).run())
 
     async def stop(self, app):
-        for task in (self.publisher_task, self.yt_publisher_task, self.faceless_task, getattr(self, "x_task", None), getattr(self, "x_publisher_task", None), getattr(self, "tiktok_publisher_task", None)):
+        for task in (self.publisher_task, getattr(self, "ig_refresh_task", None), self.yt_publisher_task, self.faceless_task, getattr(self, "x_task", None), getattr(self, "x_publisher_task", None), getattr(self, "tiktok_publisher_task", None)):
             if task:
                 task.cancel()
                 await asyncio.gather(task, return_exceptions=True)

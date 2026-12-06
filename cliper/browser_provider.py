@@ -362,7 +362,8 @@ STEALTH_SCRIPT = """
 class BrowserEditorialClient:
     def __init__(self, cfg: Config, profile_name: str | None = None):
         self.cfg = cfg
-        self.profile_name = (profile_name or "chatgpt-profile").strip()
+        import os
+        self.profile_name = (profile_name or os.getenv("CHATGPT_BROWSER_PROFILE") or "bro-1").strip()
         self.profile = cfg.data_dir / "browsers" / self.profile_name
         self.lock = FileLock(str(self.profile.with_suffix(".lock")), timeout=15)
         self.playwright = None
@@ -670,9 +671,9 @@ class BrowserEditorialClient:
         return await self.request(instructions, prompt, result_type, max_tokens)
 
 
-async def login(cfg: Config):
+async def login(cfg: Config, profile_name: str | None = None):
     from dataclasses import replace
-    async with BrowserEditorialClient(replace(cfg, browser_headless=False)) as client:
+    async with BrowserEditorialClient(replace(cfg, browser_headless=False), profile_name=profile_name) as client:
         page = client.context.pages[0] if client.context.pages else await client.context.new_page()
         for extra in client.context.pages[1:]:
             await extra.close()

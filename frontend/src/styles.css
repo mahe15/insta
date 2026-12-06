@@ -9154,3 +9154,122 @@ h4,
   margin-top: 8px;
 }
 
+
+/* Instagram Hub */
+.ig-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.ig-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 16px;
+  flex-wrap: wrap;
+}
+.ig-toolbar input,
+.ig-toolbar select,
+.ig-inline-input {
+  border: 1px solid #dfe5d6;
+  border-radius: 7px;
+  background: #fff;
+  padding: 9px 11px;
+  color: #252a25;
+  font-size: 12px;
+  min-height: 38px;
+}
+.ig-toolbar input {
+  flex: 1;
+  min-width: 220px;
+}
+.ig-toolbar select {
+  min-width: 155px;
+}
+.ig-banner {
+  border: 1px solid #e4e7df;
+  border-radius: 10px;
+  background: #fff;
+  padding: 16px 18px;
+  margin-bottom: 16px;
+}
+.ig-banner .connection-line {
+  border-top: 0;
+  padding-top: 0;
+  margin-top: 0;
+}
+.ig-status-strip {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid #edf0e7;
+}
+.ig-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 500;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid #dfe5d6;
+  background: #fafbf8;
+  color: #5b6550;
+}
+.ig-pill.ok {
+  background: #eaf0e7;
+  border-color: #cddcc6;
+  color: #365038;
+}
+.ig-pill.warn {
+  background: #fcf6ee;
+  border-color: #ecd3b3;
+  color: #8c5319;
+}
+.ig-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+  gap: 16px;
+  align-items: start;
+}
+@media (max-width: 960px) {
+  .ig-split {
+    grid-template-columns: 1fr;
+  }
+}
+.ig-modal-section {
+  border: 1px solid #e4e7df;
+  border-radius: 9px;
+  padding: 14px;
+  background: #fafbf8;
+}
+.ig-modal-section h4 {
+  font-size: 12px;
+  margin: 0 0 4px;
+  color: #252a25;
+}
+.ig-modal-section p.ig-hint {
+  font-size: 11px;
+  color: #626e56;
+  margin: 0 0 12px;
+  line-height: 1.5;
+}
+.ig-url-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  padding: 6px 0;
+  border-bottom: 1px solid #edf0e7;
+}
+.ig-url-row:last-child {
+  border-bottom: 0;
+}
+.ig-url-row code {
+  word-break: break-all;
+  color: #252a25;
+}

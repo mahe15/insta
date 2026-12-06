@@ -5,7 +5,7 @@ param(
     [string]$Browser = "1",
 
     [Parameter(Position=1)]
-    [ValidateSet("all", "instagram", "twitter", "x", "tiktok")]
+    [ValidateSet("all", "instagram", "twitter", "x", "tiktok", "chatgpt")]
     [string]$Platform = "all"
 )
 

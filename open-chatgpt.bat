@@ -3,7 +3,7 @@ title CLIPER - Open ChatGPT Browser
 cd /d "%~dp0"
 echo ==========================================================
 echo  Opening ChatGPT in CLIPER's Existing Browser Session
-echo  Profile: data/browsers/chatgpt-profile
+echo  Profile: data/browsers/bro-1
 echo  URL:     https://chatgpt.com/
 echo ==========================================================
 echo.

@@ -186,6 +186,11 @@ def stage_assets(paths: list[str], identity: str, expected_hashes=None) -> list[
     folder.mkdir(parents=True, exist_ok=True)
     if folder.is_symlink() or folder.resolve().parent != root:
         raise ValueError("Publication directory must stay inside the media root")
+    use_supabase_storage = (
+        url.hostname.endswith(".supabase.co")
+        and "/storage/v1/object/public/" in url.path
+        and bool(os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip())
+    )
     urls = []
     for n, name in enumerate(paths):
         path = Path(name)
@@ -201,14 +206,28 @@ def stage_assets(paths: list[str], identity: str, expected_hashes=None) -> list[
             temporary = target.with_suffix(target.suffix + ".tmp")
             shutil.copy2(path, temporary)
             temporary.replace(target)
-        urls.append(f"{base}/{identity}/{target.name}")
+        if use_supabase_storage:
+            from .instagram_graph import upload_file_to_supabase_storage
+
+            urls.append(upload_file_to_supabase_storage(target, f"{identity}/{target.name}"))
+        else:
+            urls.append(f"{base}/{identity}/{target.name}")
     return urls
 
 
 class InstagramPublisher:
-    def __init__(self, store: PublishStore, client=None, cfg=None):
+    def __init__(self, store: PublishStore, client=None, cfg=None, *, max_concurrency: int = 8):
         from .config import Config
         self.store, self.client, self.cfg = store, client, cfg or Config.load()
+        self.max_concurrency = max(1, max_concurrency)
+        self._account_locks: dict[str, asyncio.Lock] = {}
+
+    def _account_lock(self, account_key: str) -> asyncio.Lock:
+        lock = self._account_locks.get(account_key)
+        if lock is None:
+            lock = asyncio.Lock()
+            self._account_locks[account_key] = lock
+        return lock
 
     async def process_browser(self, post):
         handle = post["account"] or "clips"
@@ -236,9 +255,142 @@ class InstagramPublisher:
         return url
 
     async def process(self, post):
-        if self.client is None:
+        payload = json.loads(post["payload"])
+        if payload.get("delivery") == "browser":
+            return await self.process_browser(post)
+        if self.client is not None:
+            return await self.process_graph_api(post)
+
+        from .instagram_graph import InstagramAccountStore
+        ig_store = InstagramAccountStore(self.store.store)
+        if ig_store.find_account(post["account"]):
+            return await self.process_oauth_graph_api(post, ig_store)
+        try:
+            account_config(post["account"], post["owner"])
+        except ValueError:
             return await self.process_browser(post)
         return await self.process_graph_api(post)
+
+    async def process_oauth_graph_api(self, post, ig_store):
+        from .instagram_graph import InstagramGraphClient, get_instagram_app_config
+
+        creds = ig_store.get_credentials(post["account"])
+        if creds.get("status") == "deauthorized":
+            raise ValueError(
+                f"Instagram account '@{creds.get('username') or post['account']}' was deauthorized; reconnect via OAuth"
+            )
+
+        app_cfg = get_instagram_app_config()
+        graph = InstagramGraphClient(graph_version=app_cfg["graph_version"], http_client=self.client)
+        token = creds["access_token"]
+        login_type = creds.get("login_type", "instagram")
+        ig_user_id = str(creds["ig_user_id"])
+
+        expires_at = creds.get("token_expires_at")
+        last_ref = creds.get("last_refreshed_at") or 0
+        if (
+            login_type == "instagram"
+            and expires_at
+            and expires_at - time.time() < 14 * 86400
+            and time.time() - last_ref >= 86400
+        ):
+            try:
+                refreshed = await graph.refresh_long_lived_token(token)
+                token = refreshed["access_token"]
+                ig_store.update_token(creds["account_key"], token, refreshed["expires_at"])
+            except Exception as exc:
+                ig_store.log_event(creds["account_key"], ig_user_id, "token_refresh", "error", str(exc))
+
+        if post["target_id"] and post["target_id"] != ig_user_id:
+            raise ValueError("Instagram account mapping changed after preparation; refusing to publish to a different account")
+        self.store.update(post["id"], target_id=ig_user_id)
+
+        payload = json.loads(post["payload"])
+        caption = payload.get("caption") or ""
+        media_kind = str(payload.get("media_kind") or "").upper()
+        media_urls = payload.get("media_urls") or []
+        paths = payload.get("paths") or []
+        share_to_feed = bool(payload.get("share_to_feed", True))
+
+        if not media_urls and paths:
+            is_single_video = len(paths) == 1 and str(paths[0]).lower().endswith(".mp4")
+            if is_single_video and not os.getenv("PUBLIC_MEDIA_BASE_URL", "").strip() and media_kind != "STORIES":
+                self.store.update(post["id"], state="publishing")
+                try:
+                    media_id = await graph.publish_reel(
+                        ig_user_id,
+                        token,
+                        video_path=Path(paths[0]),
+                        caption=caption,
+                        share_to_feed=share_to_feed,
+                        cover_url=payload.get("cover_url"),
+                        login_type=login_type,
+                    )
+                except BaseException as exc:
+                    self.store.update(
+                        post["id"],
+                        state="uncertain",
+                        error="Publish outcome uncertain. Inspect Instagram; do not blindly retry.",
+                    )
+                    ig_store.log_event(creds["account_key"], ig_user_id, "publish_reel", "error", str(exc))
+                    raise
+                self.store.update(post["id"], state="published", media_id=media_id, published_at=time.time(), error="")
+                ig_store.log_event(creds["account_key"], ig_user_id, "publish_reel", "ok", f"media_id={media_id}")
+                return media_id
+            media_urls = await asyncio.to_thread(stage_assets, paths, post["id"], payload.get("asset_hashes"))
+
+        if not media_urls:
+            raise ValueError("No media paths or HTTPS media URLs provided")
+
+        self.store.update(post["id"], state="publishing")
+        try:
+            if media_kind == "STORIES":
+                media_id = await graph.publish_image(
+                    ig_user_id,
+                    token,
+                    image_url=media_urls[0],
+                    is_story=True,
+                    login_type=login_type,
+                )
+            elif len(media_urls) == 1 and media_urls[0].lower().split("?", 1)[0].endswith(".mp4"):
+                media_id = await graph.publish_reel(
+                    ig_user_id,
+                    token,
+                    video_url=media_urls[0],
+                    caption=caption,
+                    share_to_feed=share_to_feed,
+                    cover_url=payload.get("cover_url"),
+                    login_type=login_type,
+                )
+            elif len(media_urls) == 1:
+                media_id = await graph.publish_image(
+                    ig_user_id,
+                    token,
+                    image_url=media_urls[0],
+                    caption=caption,
+                    alt_text=payload.get("alt_text"),
+                    login_type=login_type,
+                )
+            else:
+                media_id = await graph.publish_carousel(
+                    ig_user_id,
+                    token,
+                    media_urls=media_urls,
+                    caption=caption,
+                    login_type=login_type,
+                )
+        except BaseException as exc:
+            self.store.update(
+                post["id"],
+                state="uncertain",
+                error="Publish outcome uncertain. Inspect Instagram; do not blindly retry.",
+            )
+            ig_store.log_event(creds["account_key"], ig_user_id, "publish", "error", str(exc))
+            raise
+
+        self.store.update(post["id"], state="published", media_id=media_id, published_at=time.time(), error="")
+        ig_store.log_event(creds["account_key"], ig_user_id, "publish", "ok", f"media_id={media_id}")
+        return media_id
 
     async def process_graph_api(self, post):
         account, token, base = account_config(post["account"], post["owner"])
@@ -324,13 +476,8 @@ class InstagramPublisher:
             if self.client is None:
                 await client.aclose()
 
-    async def run(self, notify):
-        self.store.recover(platform="instagram")
-        while True:
-            post = self.store.claim(platform="instagram")
-            if not post:
-                await asyncio.sleep(2)
-                continue
+    async def _handle_claimed(self, post, notify, sem: asyncio.Semaphore):
+        async with sem, self._account_lock(post["account"] or "default"):
             try:
                 media_id = await self.process(post)
             except asyncio.CancelledError:
@@ -346,6 +493,30 @@ class InstagramPublisher:
                 await notify(post, message)
             except Exception:
                 pass  # Publication state must not depend on Telegram notification delivery.
+
+    async def run(self, notify):
+        self.store.recover(platform="instagram")
+        sem = asyncio.Semaphore(self.max_concurrency)
+        active: set[asyncio.Task] = set()
+        try:
+            while True:
+                while len(active) < self.max_concurrency:
+                    post = self.store.claim(platform="instagram")
+                    if not post:
+                        break
+                    task = asyncio.create_task(self._handle_claimed(post, notify, sem))
+                    active.add(task)
+                    task.add_done_callback(active.discard)
+                if not active:
+                    await asyncio.sleep(2)
+                else:
+                    await asyncio.sleep(0.5)
+        except asyncio.CancelledError:
+            for t in list(active):
+                t.cancel()
+            if active:
+                await asyncio.gather(*active, return_exceptions=True)
+            raise
 
 
 class XTwitterPublisher:

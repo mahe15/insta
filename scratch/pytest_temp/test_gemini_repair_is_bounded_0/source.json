@@ -1,0 +1,10 @@
+{
+  "kind": "remote_gemini",
+  "url": "https://www.youtube.com/watch?v=abcdefghijk",
+  "path": "C:\\Users\\Mahendra desai\\OneDrive\\Documentos\\ChatGPT\\cliper\\scratch\\pytest_temp\\test_gemini_repair_is_bounded_0\\gemini-clips.json",
+  "media": {
+    "duration": 80,
+    "title": "Test",
+    "id": "abcdefghijk"
+  }
+}

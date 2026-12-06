@@ -25,10 +25,13 @@ URL = "https://www.youtube.com/watch?v=abcdefghijk"
 def test_all_features_reuse_original_chromium_profile(cfg, monkeypatch):
     from cliper.browser_provider import BrowserEditorialClient
     from cliper.gemini_images import GeminiImages
+    monkeypatch.delenv("CHATGPT_BROWSER_PROFILE", raising=False)
     monkeypatch.delenv("GEMINI_BROWSER_PROFILE", raising=False)
     chatgpt, images, clipping = BrowserEditorialClient(cfg), GeminiImages(cfg), GeminiVideo(cfg)
-    assert Path(chatgpt.profile).resolve() == images.profile == clipping.profile
-    assert chatgpt.lock.lock_file == images.lock.lock_file == clipping.lock.lock_file
+    assert chatgpt.profile_name == "bro-1"
+    assert Path(chatgpt.profile).resolve() == (cfg.data_dir / "browsers" / "bro-1").resolve()
+    assert images.profile == clipping.profile
+    assert images.lock.lock_file == clipping.lock.lock_file
 
 
 def payload():

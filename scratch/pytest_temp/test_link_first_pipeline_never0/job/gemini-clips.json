@@ -1,0 +1,83 @@
+{
+  "source_url": "https://www.youtube.com/watch?v=abcdefghijk",
+  "accessible": true,
+  "access_note": "Video accessed",
+  "language": "en",
+  "clips": [
+    {
+      "moment_type": "other",
+      "payoff_time": null,
+      "start": 10.0,
+      "end": 30.0,
+      "title": "Test demand before building your idea",
+      "hook_variants": [],
+      "reason": "Complete practical lesson",
+      "ratings": {
+        "hook": 90,
+        "payoff": 90,
+        "standalone": 90,
+        "emotion": 90,
+        "usefulness": 90
+      },
+      "transcript": "Test one useful idea first. Ask someone what they actually need. Build the smallest thing that helps. Use their feedback to improve it.",
+      "captions": [
+        {
+          "start": 10.0,
+          "end": 14.0,
+          "text": "Test one useful idea first.",
+          "words": [
+            {
+              "start": 10.0,
+              "end": 14.0,
+              "text": "Test one useful idea first.",
+              "confidence": null
+            }
+          ]
+        },
+        {
+          "start": 15.0,
+          "end": 19.0,
+          "text": "Ask someone what they actually need.",
+          "words": [
+            {
+              "start": 15.0,
+              "end": 19.0,
+              "text": "Ask someone what they actually need.",
+              "confidence": null
+            }
+          ]
+        },
+        {
+          "start": 20.0,
+          "end": 24.0,
+          "text": "Build the smallest thing that helps.",
+          "words": [
+            {
+              "start": 20.0,
+              "end": 24.0,
+              "text": "Build the smallest thing that helps.",
+              "confidence": null
+            }
+          ]
+        },
+        {
+          "start": 25.0,
+          "end": 29.0,
+          "text": "Use their feedback to improve it.",
+          "words": [
+            {
+              "start": 25.0,
+              "end": 29.0,
+              "text": "Use their feedback to improve it.",
+              "confidence": null
+            }
+          ]
+        }
+      ],
+      "music_category": "chill_ambient",
+      "caption": "",
+      "hashtags": [],
+      "audience_value": ""
+    }
+  ]
+}

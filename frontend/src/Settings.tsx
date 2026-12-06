@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
   ArrowRight,
@@ -496,7 +496,7 @@ export default function Settings() {
                         <strong>{providerName(p.id)}</strong>
                         <small>
                           {p.id === "chatgpt_browser"
-                            ? "Your shared Chromium session"
+                            ? "Browser session (bro-1)"
                             : p.id === "heuristic"
                               ? "Local, basic ranking"
                               : p.configured
@@ -832,6 +832,7 @@ function FocusField({
 
 function ConnectionSettings() {
   const { boot, notify, refresh } = useStudio(),
+    navigate = useNavigate(),
     query = useQuery({
       queryKey: ["connections"],
       queryFn: () => api<Connections>("/connections"),
@@ -1043,8 +1044,31 @@ function ConnectionSettings() {
       <section className="settings-section">
         <SectionTitle
           title="Instagram destinations"
-          note="Professional account connections for clips and niche carousels."
+          note="Scalable OAuth connections (100+ accounts) and legacy static destinations."
         />
+        <div className="connection-line" style={{ marginBottom: "1rem" }}>
+          <Link2 size={18} color="#ec4899" />
+          <div style={{ flex: 1 }}>
+            <strong>Scalable OAuth &amp; Instagram Hub</strong>
+            <small style={{ display: "block" }}>
+              Configure Meta/Instagram App credentials in Instagram Hub, then use{" "}
+              <code>/ig/connect</code> for OAuth onboarding, 60-day token auto-refresh,
+              bulk scheduling, comments, DMs, and insights.
+            </small>
+          </div>
+          <Button
+            variant="ghost"
+            onClick={() => navigate("/instagram")}
+          >
+            Instagram Hub
+          </Button>
+          <Button
+            variant="ghost"
+            onClick={() => window.open("/ig/connect", "_blank")}
+          >
+            Open /ig/connect
+          </Button>
+        </div>
         {query.data?.accounts.map((a) => (
           <button
             className="account-row"

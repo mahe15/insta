@@ -170,16 +170,19 @@ def create_app(cfg: Config | None = None, *, start_engine=True, token=None, proj
 
     app = FastAPI(title="CLIPER Studio", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.state.store, app.state.runtime = store, runtime
+    app.state.project_root = root
     app.state.launch_token = token
 
     @app.middleware("http")
     async def boundary(request, call_next):
-        host = urlsplit("http://" + request.headers.get("host", "")).hostname
-        if not is_allowed_host(host, allowed_hosts):
-            return JSONResponse({"detail": "Use the local Studio address"}, status_code=403)
-        origin = request.headers.get("origin")
-        if origin and origin != f"{request.url.scheme}://{request.headers.get('host')}":
-            return JSONResponse({"detail": "Cross-origin requests are not accepted"}, status_code=403)
+        is_public_ig = request.url.path.startswith("/ig/")
+        if not is_public_ig:
+            host = urlsplit("http://" + request.headers.get("host", "")).hostname
+            if not is_allowed_host(host, allowed_hosts):
+                return JSONResponse({"detail": "Use the local Studio address"}, status_code=403)
+            origin = request.headers.get("origin")
+            if origin and origin != f"{request.url.scheme}://{request.headers.get('host')}":
+                return JSONResponse({"detail": "Cross-origin requests are not accepted"}, status_code=403)
         if request.url.path.startswith("/api/"):
             if request.headers.get("sec-fetch-site") == "cross-site":
                 return JSONResponse({"detail": "Cross-site request rejected"}, status_code=403)
@@ -205,7 +208,10 @@ def create_app(cfg: Config | None = None, *, start_engine=True, token=None, proj
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["X-Frame-Options"] = "DENY"
-        response.headers["Content-Security-Policy"] = "default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'"
+        if is_public_ig:
+            response.headers["Content-Security-Policy"] = "default-src 'self'; img-src 'self' https: blob: data:; media-src 'self' https: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'"
+        else:
+            response.headers["Content-Security-Policy"] = "default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'"
         if request.url.path.startswith("/api/"):
             response.headers["Cache-Control"] = "no-store"
         return response
@@ -1693,6 +1699,8 @@ def create_app(cfg: Config | None = None, *, start_engine=True, token=None, proj
     install_yt_routes(app, cfg, store, owner)
     from .chat_clips_web import install_routes as install_chat_routes
     install_chat_routes(app, cfg, store, owner)
+    from .instagram_web import install_routes as install_ig_routes
+    install_ig_routes(app, cfg, store, owner, publications)
     dist = Path(static_root) if static_root else root / "frontend" / "dist"
     if dist.is_dir():
         app.mount("/assets", StaticFiles(directory=dist / "assets"), name="assets")

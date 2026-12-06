@@ -19,6 +19,7 @@ import {
   FolderOpen,
   HelpCircle,
   Images,
+  Instagram,
   LayoutGrid,
   Link2,
   LockKeyhole,
@@ -58,6 +59,7 @@ import Settings from "./Settings";
 import YouTubeAgent from "./YouTubeAgent";
 import FastCut from "./FastCut";
 import ChatClips from "./ChatClips";
+import InstagramHub from "./InstagramHub";
 import { Carousels, MusicLibrary, Publishing } from "./Workspaces";
 
 const navigation = [
@@ -65,6 +67,7 @@ const navigation = [
   { path: "/fast-cut", label: "Fast Cut", icon: Scissors },
   { path: "/chat-clips", label: "Chat Clips", icon: MessageCircle },
   { path: "/youtube-agent", label: "YouTube Agent", icon: Film },
+  { path: "/instagram", label: "Instagram Hub", icon: Instagram },
   { path: "/speed", label: "Speed Studio", icon: Zap },
   { path: "/x", label: "X Studio", icon: Send },
   { path: "/carousels", label: "Carousels", icon: Images },
@@ -415,6 +418,7 @@ export default function App() {
               <Route path="/publishing" element={<Publishing />} />
               <Route path="/music" element={<MusicLibrary />} />
               <Route path="/youtube-agent" element={<YouTubeAgent />} />
+              <Route path="/instagram" element={<InstagramHub />} />
               <Route path="/settings" element={<Settings />} />
               <Route
                 path="*"

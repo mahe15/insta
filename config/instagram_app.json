@@ -1,0 +1,19 @@
+{
+  "instagram_app_id": "1742155077921254",
+  "instagram_app_secret": "75912ea12d132fefdaff652b3d11d12c",
+  "meta_app_id": "1742155077921254",
+  "meta_app_secret": "75912ea12d132fefdaff652b3d11d12c",
+  "unified_config_id": "",
+  "redirect_uri": "https://nedxzqddjjptrcfvgkam.supabase.co/functions/v1/cliper-ig/ig/callback",
+  "fb_redirect_uri": "",
+  "webhook_verify_token": "feac1825992f55500986e861f30ee55c",
+  "public_media_base_url": "https://nedxzqddjjptrcfvgkam.supabase.co/storage/v1/object/public/cliper-ig-media",
+  "graph_version": "v23.0",
+  "scopes": [
+    "instagram_business_basic",
+    "instagram_business_content_publish",
+    "instagram_business_manage_comments",
+    "instagram_business_manage_messages",
+    "instagram_business_manage_insights"
+  ]
+}

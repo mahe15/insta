@@ -410,3 +410,67 @@ export type SwipeResult = {
   top_formulas: { formula: string; count: number }[];
 };
 
+export type InstagramAppConfig = {
+  instagram_app_id: string;
+  instagram_app_secret_set: boolean;
+  meta_app_id: string;
+  meta_app_secret_set: boolean;
+  unified_config_id: string;
+  redirect_uri: string;
+  fb_redirect_uri: string;
+  webhook_verify_token_set: boolean;
+  public_media_base_url: string;
+  graph_version: string;
+  scopes: string[];
+  ig_login_ready?: boolean;
+  meta_login_ready?: boolean;
+  unified_login_ready?: boolean;
+  recommended_login_type?: "instagram" | "unified" | "facebook" | "";
+  warnings?: string[];
+  supabase_configured?: boolean;
+  supabase_function_url?: string;
+  supabase_connect_url?: string;
+  supabase_media_base_url?: string;
+  default_connect_url: string;
+  default_callback_url: string;
+  deauth_url?: string;
+  data_deletion_url?: string;
+  webhook_url?: string;
+  privacy_url?: string;
+};
+
+export type InstagramOAuthAccount = {
+  account_key: string;
+  ig_user_id: string;
+  username: string;
+  name: string;
+  account_type: string;
+  profile_picture_url: string;
+  followers_count: number;
+  media_count: number;
+  login_type: string;
+  page_id: string;
+  token_preview: string;
+  token_configured: boolean;
+  scopes: string[];
+  token_expires_at: number | null;
+  expires_in_days: number | null;
+  last_refreshed_at: number | null;
+  status: string;
+  last_error: string;
+  rate_limit_usage: { quota_usage?: number; config?: { quota_total?: number } };
+  niche: string;
+  tags: string[];
+  created_at: number;
+  updated_at: number;
+};
+
+export type InstagramAccountsResponse = {
+  accounts: InstagramOAuthAccount[];
+  counts: { total: number; active: number; expiring_soon: number };
+  connect_url: string;
+  supabase_configured?: boolean;
+  supabase_connect_url?: string;
+};
+
+

@@ -366,3 +366,20 @@ def test_parse_result_proposals_resilient_to_missing_ratings_and_fragments():
     assert clip.ratings.hook == 95
     assert clip.ratings.payoff == 90
     assert clip.ratings.emotion == 80
+
+
+def test_chatgpt_browser_uses_bro1_by_default(cfg, monkeypatch):
+    monkeypatch.delenv("CHATGPT_BROWSER_PROFILE", raising=False)
+    default_client = BrowserEditorialClient(cfg)
+    assert default_client.profile_name == "bro-1"
+    assert default_client.profile == cfg.data_dir / "browsers" / "bro-1"
+    assert default_client.lock.lock_file == str((cfg.data_dir / "browsers" / "bro-1").with_suffix(".lock"))
+
+    monkeypatch.setenv("CHATGPT_BROWSER_PROFILE", "bro-3")
+    env_client = BrowserEditorialClient(cfg)
+    assert env_client.profile_name == "bro-3"
+    assert env_client.profile == cfg.data_dir / "browsers" / "bro-3"
+
+    explicit_client = BrowserEditorialClient(cfg, profile_name="bro-5")
+    assert explicit_client.profile_name == "bro-5"
+    assert explicit_client.profile == cfg.data_dir / "browsers" / "bro-5"

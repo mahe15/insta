@@ -1,0 +1,99 @@
+{
+  "profiles": {
+    "bro-1": {
+      "name": "Browser Session 1",
+      "description": "Dedicated browser profile for Account #1",
+      "instagram": {
+        "handle": "",
+        "status": "unconfigured",
+        "notes": "Instagram Account #1"
+      },
+      "twitter": {
+        "handle": "",
+        "status": "unconfigured",
+        "notes": "X / Twitter Account #1"
+      },
+      "tiktok": {
+        "handle": "",
+        "status": "unconfigured",
+        "notes": "TikTok Account #1"
+      }
+    },
+    "bro-2": {
+      "name": "Browser Session 2",
+      "description": "Dedicated browser profile for Account #2",
+      "instagram": {
+        "handle": "test_creator",
+        "status": "unconfigured",
+        "notes": "Instagram Account #2"
+      },
+      "twitter": {
+        "handle": "",
+        "status": "unconfigured",
+        "notes": "X / Twitter Account #2"
+      },
+      "tiktok": {
+        "handle": "",
+        "status": "unconfigured",
+        "notes": "TikTok Account #2"
+      }
+    },
+    "bro-3": {
+      "name": "Browser Session 3",
+      "description": "Dedicated browser profile for Account #3",
+      "instagram": {
+        "handle": "",
+        "status": "unconfigured",
+        "notes": "Instagram Account #3"
+      },
+      "twitter": {
+        "handle": "",
+        "status": "unconfigured",
+        "notes": "X / Twitter Account #3"
+      },
+      "tiktok": {
+        "handle": "",
+        "status": "unconfigured",
+        "notes": "TikTok Account #3"
+      }
+    },
+    "bro-4": {
+      "name": "Browser Session 4",
+      "description": "Dedicated browser profile for Account #4",
+      "instagram": {
+        "handle": "",
+        "status": "unconfigured",
+        "notes": "Instagram Account #4"
+      },
+      "twitter": {
+        "handle": "",
+        "status": "unconfigured",
+        "notes": "X / Twitter Account #4"
+      },
+      "tiktok": {
+        "handle": "",
+        "status": "unconfigured",
+        "notes": "TikTok Account #4"
+      }
+    },
+    "bro-5": {
+      "name": "Browser Session 5",
+      "description": "Dedicated browser profile for Account #5",
+      "instagram": {
+        "handle": "",
+        "status": "unconfigured",
+        "notes": "Instagram Account #5"
+      },
+      "twitter": {
+        "handle": "",
+        "status": "unconfigured",
+        "notes": "X / Twitter Account #5"
+      },
+      "tiktok": {
+        "handle": "",
+        "status": "unconfigured",
+        "notes": "TikTok Account #5"
+      }
+    }
+  }
+}

@@ -1,0 +1,197 @@
+{
+  "language": "en",
+  "duration": 20,
+  "segments": [
+    {
+      "start": 0.0,
+      "end": 4.0,
+      "text": "Why did my first project fail?",
+      "words": [
+        {
+          "start": 0.0,
+          "end": 0.6666666666666666,
+          "text": "Why",
+          "confidence": null
+        },
+        {
+          "start": 0.6666666666666666,
+          "end": 1.3333333333333333,
+          "text": "did",
+          "confidence": null
+        },
+        {
+          "start": 1.3333333333333333,
+          "end": 2.0,
+          "text": "my",
+          "confidence": null
+        },
+        {
+          "start": 2.0,
+          "end": 2.6666666666666665,
+          "text": "first",
+          "confidence": null
+        },
+        {
+          "start": 2.6666666666666665,
+          "end": 3.333333333333333,
+          "text": "project",
+          "confidence": null
+        },
+        {
+          "start": 3.333333333333333,
+          "end": 4.0,
+          "text": "fail?",
+          "confidence": null
+        }
+      ]
+    },
+    {
+      "start": 5.0,
+      "end": 9.0,
+      "text": "I tried building everything before testing demand.",
+      "words": [
+        {
+          "start": 5.0,
+          "end": 5.571428571428571,
+          "text": "I",
+          "confidence": null
+        },
+        {
+          "start": 5.571428571428571,
+          "end": 6.142857142857142,
+          "text": "tried",
+          "confidence": null
+        },
+        {
+          "start": 6.142857142857142,
+          "end": 6.714285714285714,
+          "text": "building",
+          "confidence": null
+        },
+        {
+          "start": 6.714285714285714,
+          "end": 7.285714285714286,
+          "text": "everything",
+          "confidence": null
+        },
+        {
+          "start": 7.285714285714286,
+          "end": 7.857142857142857,
+          "text": "before",
+          "confidence": null
+        },
+        {
+          "start": 7.857142857142857,
+          "end": 8.428571428571429,
+          "text": "testing",
+          "confidence": null
+        },
+        {
+          "start": 8.428571428571429,
+          "end": 9.0,
+          "text": "demand.",
+          "confidence": null
+        }
+      ]
+    },
+    {
+      "start": 10.0,
+      "end": 14.0,
+      "text": "One conversation changed the entire plan.",
+      "words": [
+        {
+          "start": 10.0,
+          "end": 10.666666666666666,
+          "text": "One",
+          "confidence": null
+        },
+        {
+          "start": 10.666666666666666,
+          "end": 11.333333333333334,
+          "text": "conversation",
+          "confidence": null
+        },
+        {
+          "start": 11.333333333333334,
+          "end": 12.0,
+          "text": "changed",
+          "confidence": null
+        },
+        {
+          "start": 12.0,
+          "end": 12.666666666666666,
+          "text": "the",
+          "confidence": null
+        },
+        {
+          "start": 12.666666666666666,
+          "end": 13.333333333333332,
+          "text": "entire",
+          "confidence": null
+        },
+        {
+          "start": 13.333333333333332,
+          "end": 14.0,
+          "text": "plan.",
+          "confidence": null
+        }
+      ]
+    },
+    {
+      "start": 15.0,
+      "end": 19.0,
+      "text": "Now I test the smallest useful idea first.",
+      "words": [
+        {
+          "start": 15.0,
+          "end": 15.5,
+          "text": "Now",
+          "confidence": null
+        },
+        {
+          "start": 15.5,
+          "end": 16.0,
+          "text": "I",
+          "confidence": null
+        },
+        {
+          "start": 16.0,
+          "end": 16.5,
+          "text": "test",
+          "confidence": null
+        },
+        {
+          "start": 16.5,
+          "end": 17.0,
+          "text": "the",
+          "confidence": null
+        },
+        {
+          "start": 17.0,
+          "end": 17.5,
+          "text": "smallest",
+          "confidence": null
+        },
+        {
+          "start": 17.5,
+          "end": 18.0,
+          "text": "useful",
+          "confidence": null
+        },
+        {
+          "start": 18.0,
+          "end": 18.5,
+          "text": "idea",
+          "confidence": null
+        },
+        {
+          "start": 18.5,
+          "end": 19.0,
+          "text": "first.",
+          "confidence": null
+        }
+      ]
+    }
+  ],
+  "coverage": {}
+}

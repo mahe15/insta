@@ -27,6 +27,7 @@ PLATFORM_LOGIN_URLS = {
     "twitter": "https://x.com/login",
     "x": "https://x.com/login",
     "tiktok": "https://www.tiktok.com/login",
+    "chatgpt": "https://chatgpt.com/",
 }
 
 DEFAULT_CONFIG_PATH = Path("config/social_accounts.json")
@@ -114,7 +115,7 @@ def resolve_profile(
     2. Explicit bro-1..bro-5 passed in account parameter
     3. Alias like '1', 'bro1', 'acc1' -> mapped to bro-1
     4. Account matching a configured handle for this platform in social_accounts.json
-    5. Default fallback to 'bro-1' (or 'chatgpt-profile' if bro-1 is completely untouched)
+    5. Default fallback to 'bro-1'
     """
     clean_platform = "twitter" if platform in ("twitter", "x") else platform.lower().strip()
 

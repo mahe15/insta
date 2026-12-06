@@ -1,0 +1,67 @@
+{
+  "coverage": {},
+  "title": "Test",
+  "language": "en",
+  "duration": 80.0,
+  "method": "gemini_browser_youtube",
+  "model": "Gemini website session",
+  "clips": [
+    {
+      "moment_type": "other",
+      "payoff_time": null,
+      "id": 1,
+      "start": 10.0,
+      "end": 30.0,
+      "title": "Test demand before building your idea",
+      "reason": "Complete practical lesson",
+      "hook_text": "Test one useful idea first.",
+      "score": 90,
+      "ratings": {
+        "hook": 90,
+        "payoff": 90,
+        "standalone": 90,
+        "emotion": 90,
+        "usefulness": 90
+      },
+      "text": "Test one useful idea first. Ask someone what they actually need. Build the smallest thing that helps. Use their feedback to improve it.",
+      "selection_method": "gemini_browser_youtube",
+      "music_category": "chill_ambient",
+      "caption": "",
+      "hashtags": [],
+      "hook_variants": [
+        "Test demand before building your idea"
+      ],
+      "audience_value": "",
+      "editorial": {
+        "version": "editorial-2026-10-v3-readable-hooks",
+        "words_per_minute": 69.0,
+        "first_word_delay": 0,
+        "trailing_gap": 1.0,
+        "pauses": [
+          {
+            "start": 4.0,
+            "duration": 1.0
+          },
+          {
+            "start": 9.0,
+            "duration": 1.0
+          },
+          {
+            "start": 14.0,
+            "duration": 1.0
+          }
+        ],
+        "flags": [],
+        "hook_score": 46,
+        "hook_band": "WEAK",
+        "hook_formula": "Unclassified",
+        "hook_weakest": "SPECIFICITY",
+        "low_confidence_word_fraction": null,
+        "automatic_ready": true,
+        "note": "Local heuristics; not a prediction of reach or retention.",
+        "caption_source": "gemini_website",
+        "caption_verification": "selected_range_pending"
+      }
+    }
+  ]
+}
