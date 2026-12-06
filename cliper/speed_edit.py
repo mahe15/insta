@@ -44,12 +44,14 @@ def make_plan(peaks, clip, prefs):
     sound = "reaction.wav" if clip.moment_type == "reaction" else "reveal.wav"
     effects = [{"time": p["time"], "file": sound, "gain": prefs.sfx_gain} for p in chosen] if prefs.sound_effects else []
     zoom = [{"start": p["time"], "end": min(duration, p["time"] + .65)} for p in chosen] if prefs.reaction_zoom and clip.moment_type == "reaction" else []
+    if getattr(prefs, "punch_in", False) and not zoom and eligible:
+        zoom = [{"start": p["time"], "end": min(duration, p["time"] + 1.2)} for p in eligible[:2]]
     return {"effects": effects, "zoom": zoom, "audio_peaks": peaks,
             "reason": "Observed audio emphasis; editorial payoff when supplied. Not a visual event detector."}
 
 
 async def plan(source, directory, clip, prefs, cfg, cancelled):
-    if prefs.editorial_profile != "ishowspeed" or not (prefs.sound_effects or prefs.reaction_zoom):
+    if not getattr(prefs, "punch_in", False) and (prefs.editorial_profile != "ishowspeed" or not (prefs.sound_effects or prefs.reaction_zoom)):
         return {"effects": [], "zoom": []}
     if clip.moment_type == "wholesome" or clip.music_category == "emotional_sad":
         return make_plan([], clip, prefs)

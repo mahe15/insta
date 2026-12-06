@@ -1,0 +1,74 @@
+{
+  "safe_crop": true,
+  "face_coverage": 1.0,
+  "centers": [
+    [
+      0.0,
+      0.8985
+    ],
+    [
+      1.5,
+      0.8987
+    ],
+    [
+      3.0,
+      0.8984
+    ],
+    [
+      4.5,
+      0.8995
+    ]
+  ],
+  "detector": "yunet_2023mar",
+  "sample_step": 0.5005000000000001,
+  "tracking": "dead-zone, dropout hold, velocity limit, scene reset",
+  "detector_warning": null,
+  "square_centers": [
+    [
+      0.0,
+      0.545
+    ],
+    [
+      0.5,
+      0.59
+    ],
+    [
+      1.0,
+      0.635
+    ],
+    [
+      1.5,
+      0.68
+    ],
+    [
+      2.0,
+      0.725
+    ],
+    [
+      2.5,
+      0.77
+    ],
+    [
+      3.0,
+      0.815
+    ],
+    [
+      3.5,
+      0.8481
+    ],
+    [
+      4.0,
+      0.8685
+    ],
+    [
+      4.5,
+      0.8811
+    ]
+  ],
+  "square_mode": "track",
+  "wide_face_group_samples": 0,
+  "scene_changes": [],
+  "sample_count": 10,
+  "width": 1920,
+  "height": 1080
+}

@@ -91,6 +91,7 @@ class PostEdit(Model):
 class ClipPublish(Model):
     platform: str = "youtube"
     account: str = "main"
+    profile: str | None = None
     title: str = Field(default="", max_length=100)
     caption: str = Field(default="", max_length=5000)
     hashtags: list[str] = Field(default_factory=list, max_length=15)
@@ -101,6 +102,7 @@ class ClipPublish(Model):
 class ScheduleAllClips(Model):
     platform: str = "youtube"
     account: str = "main"
+    profile: str | None = None
     gap_hours: float = Field(default=2.0, ge=0.05, le=168.0)
     start_time: float | None = None
     publish_first_now: bool = True
@@ -276,6 +278,7 @@ def create_app(cfg: Config | None = None, *, start_engine=True, token=None, proj
             "duration": analysis.get("duration") or source.get("media", {}).get("duration"),
             "cover": f"/api/jobs/{job['id']}/files/{cover.name}" if cover else f"/api/jobs/{job['id']}/thumbnail" if video_exists else None,
             "editorial_profile": json.loads(job["prefs"]).get("editorial_profile", "standard"),
+            "is_live": bool(source.get("is_live") or source.get("media", {}).get("is_live", False)),
             "coverage": analysis.get("coverage", {}), "provider": json.loads(job["prefs"]).get("ai_provider") or cfg.provider}
 
     def status():
@@ -337,11 +340,15 @@ def create_app(cfg: Config | None = None, *, start_engine=True, token=None, proj
         if prefs.clipping_mode == "audio_first" and not prefs.fast_cut:
             cfg.check_ai(prefs.ai_provider, prefs.ai_model)
         cfg.check_disk()
+        source = source.strip()
         if prefs.clipping_mode == "gemini_browser" and not prefs.fast_cut:
-            from .gemini_clipping import youtube_url
-            source = youtube_url(source)
+            if any(h in source.lower() for h in ("youtube.com", "youtu.be")):
+                from .gemini_clipping import youtube_url
+                source = youtube_url(source)
+            else:
+                source = validate_url(source, cfg)
         else:
-            validate_url(source, cfg)
+            source = validate_url(source, cfg)
         return store.create(owner, 0, source, cfg.snapshot_ai(prefs), cfg.max_active_jobs)
 
     @app.post("/api/jobs", status_code=201)
@@ -622,21 +629,194 @@ def create_app(cfg: Config | None = None, *, start_engine=True, token=None, proj
                 }
 
         elif body.platform == "instagram":
-            account_key = body.account or "clips"
+            account_key = (body.account or "clips").strip().lstrip("@")
+            from .social_browsers import resolve_profile
+            target_profile = resolve_profile("instagram", account_key, {"profile": body.profile}, root=root)
             origin = f"{identity}:{clip_id}:ig:{account_key}:{secrets.token_hex(4)}"
+            desc_text = caption
+            if tags and not any(f"#{t}" in desc_text for t in tags):
+                desc_text = f"{desc_text}\n\n{' '.join('#' + t for t in tags[:10])}".strip()
+
             post = publications.add(
                 owner=0, chat=0, origin=origin, feature="f1", account=account_key,
-                paths=[video_path], caption=caption, hashtags=tags,
-                auto=body.publish_now, platform="instagram"
+                paths=[video_path], caption=desc_text, hashtags=tags,
+                auto=body.publish_now, platform="instagram",
+                extra_payload={"title": title, "video_path": str(video_path), "handle": account_key, "profile": target_profile}
             )
-            return {
-                "ok": True,
-                "state": "queued" if body.publish_now else "approval",
-                "platform": "instagram",
-                "publication_id": post["id"],
-                "account": account_key,
-                "message": "Queued for Instagram publishing."
-            }
+
+            if body.publish_now:
+                try:
+                    publications.update(post["id"], state="publishing")
+                    from .instagram_browser import InstagramBrowser
+                    async with InstagramBrowser(cfg, profile_name=target_profile) as browser:
+                        def submitting():
+                            publications.update(post["id"], state="publishing")
+                        post_url = await browser.publish(
+                            handle=account_key,
+                            text=desc_text,
+                            media=video_path,
+                            alt=title,
+                            submitting=submitting
+                        )
+                    publications.update(post["id"], state="published", media_id=post_url, published_at=time.time())
+                    return {
+                        "ok": True,
+                        "state": "published",
+                        "platform": "instagram",
+                        "publication_id": post["id"],
+                        "url": post_url,
+                        "account": account_key,
+                        "message": "Published Reel directly to Instagram via browser!"
+                    }
+                except Exception as exc:
+                    err_msg = str(exc)
+                    publications.update(post["id"], state="failed", error=err_msg[:500])
+                    raise ValueError(f"Instagram Reel upload failed: {err_msg}")
+            else:
+                return {
+                    "ok": True,
+                    "state": "queued",
+                    "platform": "instagram",
+                    "publication_id": post["id"],
+                    "account": account_key,
+                    "message": "Queued for Instagram publishing on schedule."
+                }
+
+        elif body.platform in ("twitter", "x"):
+            x_store = getattr(app.state, "x_store", None)
+            if not x_store:
+                from .x_studio import XStore
+                x_store = XStore(store)
+            x_settings = x_store.settings(job["owner"])
+            handle = (body.account or x_settings.handle or "default").strip().lstrip("@")
+
+            # Twitter has a 280-character post limit
+            desc_text = caption
+            clean_tags = list(tags)
+            if clean_tags and not any(f"#{t}" in desc_text for t in clean_tags):
+                desc_text = f"{desc_text}\n\n{' '.join('#' + t for t in clean_tags[:2])}".strip()
+
+            if len(desc_text) > 280:
+                desc_text = desc_text[:277] + "..."
+
+            from .social_browsers import resolve_profile
+            target_profile = resolve_profile("twitter", handle, {"profile": body.profile}, root=root)
+            origin = f"{identity}:{clip_id}:x:{handle}:{secrets.token_hex(4)}"
+            post = publications.add(
+                owner=0, chat=0, origin=origin, feature="f1", account=handle,
+                paths=[video_path], caption=desc_text, hashtags=clean_tags,
+                auto=body.publish_now, platform="twitter",
+                extra_payload={"title": title, "video_path": str(video_path), "handle": handle, "profile": target_profile}
+            )
+
+            if body.publish_now:
+                try:
+                    publications.update(post["id"], state="publishing")
+                    from .x_browser import XBrowser
+                    async with XBrowser(cfg, profile_name=target_profile) as browser:
+                        def submitting():
+                            publications.update(post["id"], state="publishing")
+                        post_url = await browser.publish(
+                            handle=handle,
+                            text=desc_text,
+                            media=video_path,
+                            alt=title,
+                            submitting=submitting
+                        )
+                    publications.update(post["id"], state="published", media_id=post_url, published_at=time.time())
+                    return {
+                        "ok": True,
+                        "state": "published",
+                        "platform": "twitter",
+                        "url": post_url,
+                        "media_id": post_url,
+                        "publication_id": post["id"],
+                        "title": title,
+                        "account": handle,
+                        "channel_title": f"@{handle}",
+                        "message": "Successfully published to X (Twitter)!"
+                    }
+                except Exception as exc:
+                    err_msg = str(exc)
+                    publications.update(post["id"], state="failed", error=err_msg[:500])
+                    raise ValueError(f"X (Twitter) upload failed: {err_msg}")
+            else:
+                publications.update(post["id"], state="queued")
+                return {
+                    "ok": True,
+                    "state": "queued",
+                    "platform": "twitter",
+                    "publication_id": post["id"],
+                    "account": handle,
+                    "channel_title": f"@{handle}",
+                    "message": "Queued for X (Twitter) publishing."
+                }
+
+        elif body.platform == "tiktok":
+            account_key = (body.account or "clips").strip().lstrip("@")
+            from .social_browsers import resolve_profile
+            target_profile = resolve_profile("tiktok", account_key, {"profile": body.profile}, root=root)
+            origin = f"{identity}:{clip_id}:tt:{account_key}:{secrets.token_hex(4)}"
+            desc_text = caption
+            if tags and not any(f"#{t}" in desc_text for t in tags):
+                desc_text = f"{desc_text}\n\n{' '.join('#' + t for t in tags[:10])}".strip()
+            if len(desc_text) > 2200:
+                desc_text = desc_text[:2195] + "..."
+
+            post = publications.add(
+                owner=0, chat=0, origin=origin, feature="f1", account=account_key,
+                paths=[video_path], caption=desc_text, hashtags=tags,
+                auto=body.publish_now, platform="tiktok",
+                extra_payload={"title": title, "video_path": str(video_path), "handle": account_key, "profile": target_profile}
+            )
+
+            if body.publish_now:
+                try:
+                    publications.update(post["id"], state="publishing")
+                    from .tiktok_browser import TikTokBrowser
+                    async with TikTokBrowser(cfg, profile_name=target_profile) as browser:
+                        def submitting():
+                            publications.update(post["id"], state="publishing")
+                        post_url = await browser.publish(
+                            handle=account_key,
+                            text=desc_text,
+                            media=video_path,
+                            alt=title,
+                            submitting=submitting
+                        )
+                    publications.update(post["id"], state="published", media_id=post_url, published_at=time.time())
+                    return {
+                        "ok": True,
+                        "state": "published",
+                        "platform": "tiktok",
+                        "publication_id": post["id"],
+                        "url": post_url,
+                        "account": account_key,
+                        "profile": target_profile,
+                        "message": f"Published Reel/Video directly to TikTok via browser profile '{target_profile}'!"
+                    }
+                except Exception as exc:
+                    err_msg = str(exc)
+                    publications.update(post["id"], state="queued", error=err_msg[:500])
+                    return {
+                        "ok": True,
+                        "state": "queued",
+                        "platform": "tiktok",
+                        "publication_id": post["id"],
+                        "account": account_key,
+                        "profile": target_profile,
+                        "message": f"Queued for TikTok publishing ({err_msg[:100]})."
+                    }
+            else:
+                return {
+                    "ok": True,
+                    "state": "queued",
+                    "platform": "tiktok",
+                    "publication_id": post["id"],
+                    "account": account_key,
+                    "profile": target_profile,
+                    "message": f"Queued for TikTok publishing on schedule using browser '{target_profile}'."
+                }
         else:
             raise ValueError(f"Unsupported platform: {body.platform}")
 
@@ -689,6 +869,8 @@ def create_app(cfg: Config | None = None, *, start_engine=True, token=None, proj
                 is_match = True
             elif target_plat == "instagram" and plat in ("instagram", "ig"):
                 is_match = True
+            elif target_plat in ("twitter", "x") and plat in ("twitter", "x"):
+                is_match = True
             elif plat == target_plat:
                 is_match = True
 
@@ -727,12 +909,19 @@ def create_app(cfg: Config | None = None, *, start_engine=True, token=None, proj
                 raise ValueError(f"YouTube channel '{acc_info.get('title', account_key)}' is not authorized yet. Authorize it in Settings.")
             channel_title = acc_info.get("title", account_key)
         elif body.platform == "instagram":
-            from .publishing import account_config
-            try:
-                acc, _, _ = account_config(account_key, job["owner"])
-                channel_title = str(acc.get("ig_user_id", account_key))
-            except Exception:
-                pass
+            account_key = (body.account or "clips").strip().lstrip("@")
+            channel_title = f"@{account_key}" if account_key else "@instagram"
+        elif body.platform in ("twitter", "x"):
+            x_store = getattr(app.state, "x_store", None)
+            if not x_store:
+                from .x_studio import XStore
+                x_store = XStore(store)
+            x_settings = x_store.settings(job["owner"])
+            account_key = (body.account or x_settings.handle or "default").strip().lstrip("@")
+            channel_title = f"@{account_key}" if account_key != "default" else "X (Twitter)"
+        elif body.platform == "tiktok":
+            account_key = (body.account or "clips").strip().lstrip("@")
+            channel_title = f"@{account_key}" if account_key else "@tiktok"
         else:
             raise ValueError(f"Unsupported platform: {body.platform}")
 
@@ -772,7 +961,22 @@ def create_app(cfg: Config | None = None, *, start_engine=True, token=None, proj
                     clean_tags.append("shorts")
                 if clean_tags and not any(f"#{t}" in desc_text for t in clean_tags):
                     desc_text = f"{desc_text}\n\n{' '.join('#' + t for t in clean_tags[:5])}".strip()
+            elif body.platform == "instagram":
+                if clean_tags and not any(f"#{t}" in desc_text for t in clean_tags):
+                    desc_text = f"{desc_text}\n\n{' '.join('#' + t for t in clean_tags[:10])}".strip()
+            elif body.platform in ("twitter", "x"):
+                if clean_tags and not any(f"#{t}" in desc_text for t in clean_tags):
+                    desc_text = f"{desc_text}\n\n{' '.join('#' + t for t in clean_tags[:2])}".strip()
+                if len(desc_text) > 280:
+                    desc_text = desc_text[:277] + "..."
+            elif body.platform == "tiktok":
+                if clean_tags and not any(f"#{t}" in desc_text for t in clean_tags):
+                    desc_text = f"{desc_text}\n\n{' '.join('#' + t for t in clean_tags[:10])}".strip()
+                if len(desc_text) > 2200:
+                    desc_text = desc_text[:2195] + "..."
 
+            from .social_browsers import resolve_profile
+            target_profile = resolve_profile(body.platform, account_key, {"profile": body.profile}, root=root)
             origin = f"{identity}:{cid}:{body.platform[:2]}:{account_key}:{secrets.token_hex(4)}"
             post = publications.add(
                 owner=0,
@@ -787,12 +991,15 @@ def create_app(cfg: Config | None = None, *, start_engine=True, token=None, proj
                 due=clip_due,
                 predecessor=prev_pub_id,
                 gap=gap_seconds if prev_pub_id else 0,
-                platform=body.platform,
+                platform="twitter" if body.platform in ("twitter", "x") else body.platform,
                 extra_payload={
                     "title": title,
                     "description": desc_text,
                     "tags": clean_tags,
                     "privacy": body.privacy or "public",
+                    "video_path": str(video_path),
+                    "handle": account_key,
+                    "profile": target_profile,
                 }
             )
             prev_pub_id = post["id"]
@@ -881,6 +1088,21 @@ def create_app(cfg: Config | None = None, *, start_engine=True, token=None, proj
             "message": msg,
         }
 
+    @app.post("/api/jobs/{identity}/schedule/cancel-all")
+    async def cancel_all_scheduled(identity: str):
+        job = owned(identity)
+        with store.connect() as db:
+            cursor = db.execute(
+                "UPDATE publications SET state='rejected' WHERE origin LIKE ? AND state IN ('queued', 'approval', 'preparing')",
+                (f"{identity}:%",)
+            )
+            count = cursor.rowcount
+        return {
+            "ok": True,
+            "cancelled": count,
+            "message": f"Cancelled {count} scheduled publication(s)."
+        }
+
     @app.post("/api/jobs/{identity}/publications/{pub_id}/cancel")
     def cancel_publication(identity: str, pub_id: str):
         job = owned(identity)
@@ -910,11 +1132,16 @@ def create_app(cfg: Config | None = None, *, start_engine=True, token=None, proj
     @app.put("/api/jobs/{identity}/preferences")
     def project_preferences(identity: str, body: dict):
         job = owned(identity)
-        allowed_fields = {"style", "captions", "reframe", "width", "layout", "music", "music_gain",
-                          "music_override", "music_folder", "music_track",
-                          "fps", "color_grade", "export_quality", "description_suffix", "overlay_text",
-                          "music_normalize", "music_ducking", "smart_crop", "preserve_wide_groups", "trim_edges",
-                          "text_mode", "sound_effects", "sfx_gain", "reaction_zoom"}
+        allowed_fields = {
+            "style", "caption_preset", "captions", "reframe", "width", "layout", "music", "music_gain",
+            "music_override", "music_folder", "music_track",
+            "fps", "color_grade", "export_quality", "description_suffix", "overlay_text",
+            "music_normalize", "music_ducking", "smart_crop", "preserve_wide_groups", "trim_edges",
+            "text_mode", "sound_effects", "sfx_gain", "reaction_zoom",
+            "punch_in", "punch_in_zoom", "hook_banner", "hook_banner_text", "hook_banner_style",
+            "hook_banner_position", "loudnorm", "split_layout", "screencast_layout",
+            "fast_cut", "fast_cut_duration", "fast_cut_skip_intro", "fast_cut_top_text", "active_speaker_cut"
+        }
         if not body.keys() <= allowed_fields:
             raise ValueError("Only editing settings can be changed after discovery")
         updated = Preferences.model_validate(json.loads(job["prefs"]) | body)
@@ -1443,9 +1670,9 @@ def create_app(cfg: Config | None = None, *, start_engine=True, token=None, proj
                      "OPENAI_API_KEY", "XAI_API_KEY", "GEMINI_API_KEY", "OPENAI_MODEL", "XAI_MODEL", "GEMINI_MODEL", "TELEGRAM_BOT_TOKEN"}
         if not body or not body.keys() <= permitted:
             raise ValueError("Unsupported system field")
-        numeric = {"WHISPER_BEAM_SIZE": (1, 10), "MAX_SOURCE_MINUTES": (1, 1440), "MAX_DOWNLOAD_MB": (10, 100000),
+        numeric = {"WHISPER_BEAM_SIZE": (1, 10), "MAX_SOURCE_MINUTES": (1, 10080), "MAX_DOWNLOAD_MB": (10, 100000),
                    "MIN_FREE_DISK_MB": (100, 1000000), "MAX_ACTIVE_JOBS": (1, 50), "RETENTION_DAYS": (1, 3650),
-                   "LONG_SOURCE_MINUTES": (1, 1440), "SCAN_DOWNLOAD_WORKERS": (1, 3), "CHATGPT_BROWSER_TIMEOUT": (10, 3600)}
+                   "LONG_SOURCE_MINUTES": (1, 10080), "SCAN_DOWNLOAD_WORKERS": (1, 3), "CHATGPT_BROWSER_TIMEOUT": (10, 3600)}
         enums = {"WHISPER_DEVICE": {"cpu", "cuda"}, "VIDEO_ENCODER": {"libx264", "h264_nvenc"},
                  "CHATGPT_BROWSER_HEADLESS": {"true", "false"}, "WHISPER_COMPUTE_TYPE": {"int8", "int8_float16", "float16", "float32", "int8_float32"}}
         for key, value in body.items():
@@ -1464,9 +1691,49 @@ def create_app(cfg: Config | None = None, *, start_engine=True, token=None, proj
     install_routes(app, cfg, store, owner, save_upload)
     from .youtube_agent_web import install_routes as install_yt_routes
     install_yt_routes(app, cfg, store, owner)
+    from .chat_clips_web import install_routes as install_chat_routes
+    install_chat_routes(app, cfg, store, owner)
     dist = Path(static_root) if static_root else root / "frontend" / "dist"
     if dist.is_dir():
         app.mount("/assets", StaticFiles(directory=dist / "assets"), name="assets")
+
+    @app.get("/api/browsers")
+    async def list_browser_sessions():
+        from .social_browsers import get_profiles_status, load_social_config
+        return {
+            "ok": True,
+            "profiles": get_profiles_status(cfg, root),
+            "config": load_social_config(root),
+        }
+
+    @app.post("/api/browsers/config")
+    async def update_social_accounts_config(request: Request):
+        from .social_browsers import save_social_config, load_social_config
+        body = await request.json()
+        if not isinstance(body, dict):
+            raise HTTPException(400, "Expected JSON object")
+        save_social_config(body, root)
+        return {"ok": True, "config": load_social_config(root)}
+
+    @app.post("/api/browsers/{profile_name}/launch")
+    async def launch_browser_session_endpoint(profile_name: str, request: Request):
+        from .social_browsers import open_browser_session, BROWSER_PROFILES
+        if profile_name not in BROWSER_PROFILES:
+            raise HTTPException(404, f"Browser profile '{profile_name}' not found. Choose from {BROWSER_PROFILES}")
+        body = {}
+        try:
+            body = await request.json()
+        except Exception:
+            pass
+        platform = body.get("platform", "all")
+        # Launch non-blocking background task
+        asyncio.create_task(open_browser_session(cfg, profile_name, platform=platform))
+        return {
+            "ok": True,
+            "profile": profile_name,
+            "platform": platform,
+            "message": f"Launched visible Chromium browser for '{profile_name}'! Complete your login in the window."
+        }
 
     @app.get("/{path:path}")
     def spa(path: str):

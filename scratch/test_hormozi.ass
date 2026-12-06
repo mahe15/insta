@@ -1,0 +1,15 @@
+﻿[Script Info]
+ScriptType: v4.00+
+PlayResX: 1080
+PlayResY: 1920
+WrapStyle: 0
+ScaledBorderAndShadow: yes
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Default,Montserrat ExtraBold,44,&H00FFFFFF,&H00FFFFFF,&H00000000,&H73000000,1,0,0,0,100,100,0,0,1,4,2,2,10,10,346,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:00.00,0:00:00.80,Default,,0,0,0,,{\an2\pos(540,1574)}{\1c&H00E5FF&}{\fscx90\fscy90\t(0,110,\fscx108\fscy108)}TURN{\rDefault}
+Dialogue: 0,0:00:00.90,0:00:01.50,Default,,0,0,0,,{\an2\pos(540,1574)}{\1c&H00E5FF&}{\fscx90\fscy90\t(0,110,\fscx108\fscy108)}YOUR{\rDefault}

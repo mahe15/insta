@@ -997,6 +997,11 @@ export function Publishing() {
       queryFn: () => api<Publication[]>("/publications"),
       refetchInterval: 5000,
     }),
+    browsersQuery = useQuery({
+      queryKey: ["browser-sessions"],
+      queryFn: () => api<{ ok: boolean; profiles: any[]; config: any }>("/browsers"),
+      refetchInterval: 10000,
+    }),
     posts = query.data || [],
     filtered = posts.filter(
       (p) =>
@@ -1007,6 +1012,16 @@ export function Publishing() {
           ["queued", "preparing", "publishing"].includes(p.state)) ||
         (filter === "published" && p.state === "published"),
     );
+  async function launchBrowser(profName: string) {
+    try {
+      notify(`Launching visible Chromium browser for ${profName}...`);
+      await api(`/browsers/${profName}/launch`, "POST", { platform: "all" });
+      notify(`Browser ${profName} opened. Sign in to your Instagram, X, and TikTok accounts.`);
+    } catch (e) {
+      notify((e as Error).message, true);
+    }
+  }
+
   function review(post: Publication) {
     setSelected(post);
     setCaption(post.caption);
@@ -1110,6 +1125,56 @@ export function Publishing() {
         </div>
         <div className="publishing-note">
           <ShieldNote />
+        </div>
+      </div>
+
+      <div className="card" style={{ marginBottom: "24px", padding: "18px 20px", background: "var(--card-bg, #1e1e24)", borderRadius: "10px", border: "1px solid var(--border, #333)" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "14px" }}>
+          <div>
+            <h3 style={{ margin: 0, fontSize: "16px", fontWeight: 600 }}>5 Multi-Account Browser Sessions</h3>
+            <p style={{ margin: "4px 0 0", color: "var(--muted, #aaa)", fontSize: "12px" }}>
+              15 Accounts across 5 separate Chromium browsers (5 TikTok, 5 X / Twitter, 5 Instagram) with zero session collision.
+            </p>
+          </div>
+          <Badge state="ready" />
+        </div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "12px" }}>
+          {(browsersQuery.data?.profiles || []).map((b: any) => (
+            <div
+              key={b.profile}
+              style={{
+                border: "1px solid var(--border, #333)",
+                borderRadius: "8px",
+                padding: "12px",
+                background: "rgba(255, 255, 255, 0.02)",
+                display: "flex",
+                flexDirection: "column",
+                justifyContent: "space-between",
+                gap: "10px",
+              }}
+            >
+              <div>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <strong style={{ fontSize: "14px", color: "#fff" }}>{b.profile}</strong>
+                  <span style={{ fontSize: "11px", color: b.is_locked ? "#f59e0b" : "#10b981", fontWeight: 500 }}>
+                    {b.is_locked ? "● In Use" : "● Ready"}
+                  </span>
+                </div>
+                <div style={{ fontSize: "11px", color: "var(--muted, #aaa)", marginTop: "6px", lineHeight: "1.6" }}>
+                  <div>📷 IG: {b.instagram?.handle ? `@${b.instagram.handle}` : "Not set"}</div>
+                  <div>✖ X: {b.twitter?.handle ? `@${b.twitter.handle}` : "Not set"}</div>
+                  <div>🎵 TT: {b.tiktok?.handle ? `@${b.tiktok.handle}` : "Not set"}</div>
+                </div>
+              </div>
+              <Button
+                variant="secondary"
+                style={{ width: "100%", fontSize: "12px", padding: "6px" }}
+                onClick={() => launchBrowser(b.profile)}
+              >
+                Launch {b.profile} ↗
+              </Button>
+            </div>
+          ))}
         </div>
       </div>
       <div

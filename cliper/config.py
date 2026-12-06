@@ -52,7 +52,7 @@ class Config:
     gpu_device_index: int = 0
     video_encoder: str = "libx264"
     ffmpeg_path: str = ""
-    max_source_minutes: int = 1440
+    max_source_minutes: int = 4320
     long_source_minutes: int = 45
     scan_download_workers: int = 2
     face_model_path: Path = Path("data/models/face_detection_yunet_2023mar.onnx")
@@ -63,6 +63,9 @@ class Config:
     music_dir: Path = Path("music")
     allowed_hosts: tuple[str, ...] = DEFAULT_HOSTS
     skip_image_qa: bool = False
+    ytdl_player_client: str = ""
+    ytdl_cookies_file: str = ""
+    ytdl_cookies_browser: str = ""
 
     @classmethod
     def load(cls):
@@ -96,6 +99,9 @@ class Config:
             allowed_hosts=tuple(x.strip().lower() for x in os.getenv(
                 "ALLOWED_VIDEO_HOSTS", ",".join(DEFAULT_HOSTS)).split(",") if x.strip()),
             skip_image_qa=os.getenv("CLIPER_SKIP_IMAGE_QA", "false").lower() in ("1", "true", "yes"),
+            ytdl_player_client=os.getenv("YTDL_PLAYER_CLIENT", "").strip(),
+            ytdl_cookies_file=os.getenv("YTDL_COOKIES_FILE", "").strip(),
+            ytdl_cookies_browser=os.getenv("YTDL_COOKIES_BROWSER", "").strip(),
         )
         for attr in ("max_source_minutes", "max_download_mb", "min_free_disk_mb", "max_active_jobs",
                      "retention_days"):

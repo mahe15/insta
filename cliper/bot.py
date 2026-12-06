@@ -319,6 +319,42 @@ class Controller:
                 from cliper.faceless import handle_command
                 await handle_command(self.controls, update, context, name)
                 return
+            elif name == "live":
+                p = self.store.prefs(owner)
+                if not args:
+                    reply = (f"🔴 Live Stream Clipping Settings\n\n"
+                             f"Mode: {'Past DVR catch-up' if p.live_mode == 'past' else 'Live Edge (record from now)'}\n"
+                             f"Past broadcast window: {p.live_past_minutes} minutes\n"
+                             f"Live capture window: {p.live_capture_minutes} minutes\n"
+                             f"From start: {'on' if p.live_from_start else 'off'}\n\n"
+                             "Commands:\n"
+                             "/live past 30 — Clip past 30 minutes of stream\n"
+                             "/live past 60 — Clip past 1 hour of stream\n"
+                             "/live edge 15 — Record next 15 minutes of live stream\n"
+                             "/live start on|off — Download from beginning of stream (fragment 0)")
+                else:
+                    sub = args[0].lower()
+                    if sub == "past":
+                        mins = int(args[1]) if len(args) > 1 and args[1].isdigit() else 30
+                        p = p.model_copy(update={"live_mode": "past", "live_past_minutes": max(1, min(720, mins))})
+                        reply = f"🔴 Live mode set to Past DVR: clipping past {p.live_past_minutes}m of broadcast."
+                    elif sub == "edge":
+                        mins = int(args[1]) if len(args) > 1 and args[1].isdigit() else 15
+                        p = p.model_copy(update={"live_mode": "live_edge", "live_capture_minutes": max(1, min(180, mins))})
+                        reply = f"🔴 Live mode set to Live Edge: recording {p.live_capture_minutes}m from live now."
+                    elif sub == "start":
+                        enabled = args[1].lower() in {"on", "true", "1"} if len(args) > 1 else not p.live_from_start
+                        p = p.model_copy(update={"live_from_start": enabled})
+                        reply = f"🔴 Live from start is now {'ON' if enabled else 'OFF'}."
+                    elif sub.isdigit():
+                        mins = int(sub)
+                        p = p.model_copy(update={"live_mode": "past", "live_past_minutes": max(1, min(720, mins))})
+                        reply = f"🔴 Live mode set to Past DVR: clipping past {p.live_past_minutes}m of broadcast."
+                    else:
+                        raise ValueError("Use /live, /live past MINUTES, /live edge MINUTES, or /live start on|off")
+                self.store.save_prefs(owner, p)
+                await update.message.reply_text(reply)
+                return
             elif name == "jobs":
                 jobs = self.store.recent(owner)
                 reply = "\n\n".join(f"{j['id']} · {j['state']}\n{j['stage']}" for j in jobs) or "No jobs yet. Send a video link."
@@ -331,7 +367,7 @@ class Controller:
                          f"F2 Carousel QA: {'off (skip QA & approve images)' if p.f2_skip_image_qa else 'on'}\n"
                          f"Reframe: {p.reframe} · Language: {p.language} · Auto-render: {p.auto_render}\n\n"
                          "/clips 5\n/length 30-60\n/style studio|bold|minimal\n/captions on|off\n/qa on|off\n"
-                         "/reframe auto|blur|center\n/language auto|en|hi\n/resolution 720|1080\n/auto on|off\n\n"
+                         "/reframe auto|blur|center|split|screencast|screencast_top|inset\n/language auto|en|hi\n/resolution 720|1080\n/auto on|off\n\n"
                          "Changes apply to new jobs. Auto uses face detection; blur preserves the whole frame.")
             elif name == "provider":
                 prefs = self.store.prefs(owner)
@@ -607,19 +643,21 @@ class Controller:
         self.worker_task = asyncio.create_task(self.worker.run())
         self.maintenance_task = asyncio.create_task(self.maintain())
         from cliper.faceless import FacelessWorker
-        from cliper.publishing import InstagramPublisher
+        from cliper.publishing import InstagramPublisher, XTwitterPublisher, TikTokPublisher
         from cliper.youtube_publishing import YouTubePublisher
         async def publish_notify(post, message):
             if post["chat"]:
                 await self.app.bot.send_message(post["chat"], message)
-        self.publisher_task = asyncio.create_task(InstagramPublisher(self.controls.publications).run(publish_notify))
+        self.publisher_task = asyncio.create_task(InstagramPublisher(self.controls.publications, cfg=self.cfg).run(publish_notify))
         self.yt_publisher_task = asyncio.create_task(YouTubePublisher(self.controls.publications, cfg=self.cfg).run(publish_notify))
+        self.x_publisher_task = asyncio.create_task(XTwitterPublisher(self.controls.publications, cfg=self.cfg).run(publish_notify))
+        self.tiktok_publisher_task = asyncio.create_task(TikTokPublisher(self.controls.publications, cfg=self.cfg).run(publish_notify))
         self.faceless_task = asyncio.create_task(FacelessWorker(self.controls).run())
         from .x_studio import XWorker
         self.x_task = asyncio.create_task(XWorker(self.cfg, self.store).run())
 
     async def stop(self, app):
-        for task in (self.publisher_task, self.yt_publisher_task, self.faceless_task, getattr(self, "x_task", None)):
+        for task in (self.publisher_task, self.yt_publisher_task, self.faceless_task, getattr(self, "x_task", None), getattr(self, "x_publisher_task", None), getattr(self, "tiktok_publisher_task", None)):
             if task:
                 task.cancel()
                 await asyncio.gather(task, return_exceptions=True)
@@ -644,7 +682,7 @@ class Controller:
                                         "captions", "reframe", "language", "resolution", "auto", "status",
                                         "cancel", "retry", "render", "export", "cleanup", "autopublish", "music",
                                         "feature", "generate", "schedule", "platforms", "scan", "focus",
-                                        "qa", "f2qa"], self.command))
+                                        "qa", "f2qa", "live"], self.command))
         app.add_handler(CallbackQueryHandler(self.controls.callback, pattern=r"^(ui|pub):"))
         app.add_handler(CallbackQueryHandler(self.callback, pattern=r"^(all|top|custom|cancel):[0-9a-f]{12}$"))
         app.add_handler(MessageHandler(filters.VIDEO | filters.Document.VIDEO | (filters.TEXT & ~filters.COMMAND),

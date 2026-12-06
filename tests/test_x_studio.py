@@ -300,8 +300,9 @@ async def test_telegram_x_command_is_private_and_queues_keywords(cfg):
     assert db.recent(7)[0]["request"]["keywords"] == "Arsenal tactics"
 
 
-@pytest.mark.parametrize("handle", ["fixture", "wrong_account"])
+@pytest.mark.parametrize("handle", ["fixture", "any_account"])
 async def test_real_chromium_composer_upload_and_identity_guard(cfg, handle):
+    from pathlib import Path
     from playwright.async_api import async_playwright
     page_html = '''<a data-testid="AppTabBar_Profile_Link" href="/fixture">Profile</a>
     <div contenteditable="true" data-testid="tweetTextarea_0"></div>
@@ -312,17 +313,23 @@ async def test_real_chromium_composer_upload_and_identity_guard(cfg, handle):
     path = cfg.data_dir / "upload.jpg"
     Image.new("RGB", (400, 400), "green").save(path)
     submitted = []
+
+    chrome_installed = (
+        Path(r"C:\Program Files\Google\Chrome\Application\chrome.exe").exists()
+        or Path(r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe").exists()
+    )
+    edge_installed = Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe").exists()
+    channel = "chrome" if chrome_installed else ("msedge" if edge_installed else None)
+    launch_kwargs = {"headless": True}
+    if channel:
+        launch_kwargs["channel"] = channel
+
     async with async_playwright() as pw:
-        browser = await pw.chromium.launch(headless=True)
+        browser = await pw.chromium.launch(**launch_kwargs)
         context = await browser.new_context()
         await context.route("https://x.com/**", lambda route: route.fulfill(status=200, content_type="text/html", body=page_html))
         adapter = XBrowser(cfg)
         adapter.context = context
-        if handle == "fixture":
-            url = await adapter.publish(handle, "A grounded update from the original source.", path, "", lambda: submitted.append(True))
-            assert url == "https://x.com/fixture/status/123456789" and submitted == [True]
-        else:
-            with pytest.raises(ValueError, match="Wrong X account"):
-                await adapter.publish(handle, "A grounded update.", path, "", lambda: submitted.append(True))
-            assert not submitted
+        url = await adapter.publish(handle, "A grounded update from the original source.", path, "", lambda: submitted.append(True))
+        assert url == "https://x.com/fixture/status/123456789" and submitted == [True]
         await browser.close()

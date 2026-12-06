@@ -325,11 +325,15 @@ export default function Studio() {
                     <span className="poster-platform">
                       {sourceName(job.source)}
                     </span>
-                    {job.duration && (
+                    {job.is_live ? (
+                      <span className="poster-duration" style={{ background: "#e11d48", color: "#fff", fontWeight: 700, letterSpacing: "0.05em" }}>
+                        🔴 LIVE
+                      </span>
+                    ) : job.duration ? (
                       <span className="poster-duration">
                         {seconds(job.duration)}
                       </span>
-                    )}
+                    ) : null}
                     <span className="poster-open">
                       <ArrowUpRight size={20} />
                     </span>

@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 from .captions import write_captions
 from .config import Config
 from .edit_layout import layout
+from .ffmpeg_presets import LOUDNORM_FILTER, METADATA_SCRUB, escape_filter_value
 from .models import Clip, Preferences, Transcript
 from .process import run
 from .storage import write_json
@@ -21,6 +22,11 @@ from .vision import center_expression
 def validate_url(url: str, cfg: Config) -> str:
     if len(url) > 2048 or any(ord(c) < 32 for c in url):
         raise ValueError("Invalid video URL")
+    url = url.strip()
+    if not re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*://", url):
+        url = "https://" + url
+    elif url.startswith("http://") and any(h in url.lower() for h in ("kick.com", "twitch.tv")):
+        url = "https://" + url[7:]
     parsed = urlsplit(url)
     host = (parsed.hostname or "").lower().rstrip(".")
     if (parsed.scheme != "https" or parsed.username or parsed.password or parsed.port not in (None, 443)
@@ -45,8 +51,12 @@ def dimensions(source: Path) -> dict:
         cap.release()
 
 
-async def download(url: str, directory: Path, cfg: Config, cancelled) -> Path:
+async def download(url: str, directory: Path, cfg: Config, cancelled, allow_live: bool = False, live_duration: int = 900, live_from_start: bool = False) -> Path:
     validate_url(url, cfg)
+    if allow_live:
+        from .remote_media import capture_livestream
+        captured, _ = await capture_livestream(url, directory, cfg, cancelled, duration_seconds=live_duration, live_from_start=live_from_start)
+        return captured
     # Ignore user/global yt-dlp configs and plugins; never interpolate user text into a shell.
     args = [sys.executable, "-m", "yt_dlp", "--ignore-config", "--no-plugin-dirs", "--no-playlist",
             "--playlist-items", "1",
@@ -112,21 +122,30 @@ def filter_graph(prefs: Preferences, face: dict, subtitle: str, force_blur=False
     face = face or {}
     w, h = prefs.width, prefs.width * 16 // 9
     mode = prefs.reframe
-    geometry = layout(prefs, face, force_blur)
-    if prefs.layout == "four_three_hook":
+
+    # Explicit composite reframing or layout overrides square_hook / four_three_hook
+    if prefs.reframe in ("split", "screencast", "screencast_top", "inset"):
+        mode = prefs.reframe
+    elif prefs.layout in ("split", "screencast", "screencast_top", "inset"):
+        mode = prefs.layout
+    elif prefs.layout == "four_three_hook":
         mode = "four_three_hook"
+    elif prefs.layout == "square_hook":
+        mode = "square_hook"
+
+    geometry = layout(prefs, face, force_blur)
+    if mode == "four_three_hook":
         ch = round(w * 3 / 4 / 2) * 2
         y_pad = (h - ch) // 2
         if geometry["fit"]:
             graph = (f"[0:v]scale={w}:{ch}:force_original_aspect_ratio=decrease:force_divisible_by=2,"
                      f"pad={w}:{ch}:(ow-iw)/2:(oh-ih)/2:color=black,")
         else:
-            expression = center_expression(face.get("centers", [])) if prefs.smart_crop else "0.5"
+            # Clean, stable center crop for 4:3 hook framing
             graph = (f"[0:v]scale={w}:{ch}:force_original_aspect_ratio=increase,crop={w}:{ch}:"
-                     f"x='max(0,min(iw-ow,iw*({expression})-ow/2))':y=(ih-oh)/2,")
+                     f"x=(iw-ow)/2:y=(ih-oh)/2,")
         graph += f"pad={w}:{h}:0:{y_pad}:color=black[framed];"
-    elif prefs.layout == "square_hook":
-        mode = "square_hook"
+    elif mode == "square_hook":
         if geometry["fit"]:
             graph = (f"[0:v]scale={w}:{w}:force_original_aspect_ratio=decrease:force_divisible_by=2,"
                      f"pad={w}:{w}:(ow-iw)/2:(oh-ih)/2:color=black,")
@@ -135,10 +154,32 @@ def filter_graph(prefs: Preferences, face: dict, subtitle: str, force_blur=False
             graph = (f"[0:v]scale={w}:{w}:force_original_aspect_ratio=increase,crop={w}:{w}:"
                      f"x='max(0,min(iw-ow,iw*({expression})-ow/2))':y=(ih-oh)/2,")
         graph += f"pad={w}:{h}:0:{(h - w) // 2}:color=black[framed];"
-    elif force_blur or (mode == "auto" and not face.get("safe_crop")):
+    elif force_blur or (mode == "auto" and not face.get("safe_crop") and not face.get("centers")):
         mode = "blur"
     if mode in ("square_hook", "four_three_hook"):
         pass
+    elif mode == "split":
+        orig_w = face.get("width", w)
+        orig_h = face.get("height", h)
+        left_c = face.get("split_left", (orig_w * 0.35, orig_h * 0.38, orig_w * 0.2, orig_w * 0.25))
+        right_c = face.get("split_right", (orig_w * 0.65, orig_h * 0.38, orig_w * 0.2, orig_w * 0.25))
+        from .split_layout import split_filtergraph
+        graph = split_filtergraph(orig_w, orig_h, w, h, left_c, right_c).replace("[v]", "[framed];")
+    elif mode in ("screencast", "screencast_top"):
+        orig_w = face.get("width", w)
+        orig_h = face.get("height", h)
+        fc = face.get("face_centre", (orig_w * 0.5, orig_h * 0.38))
+        cnt = face.get("content_box", (0, orig_w))
+        fsize = face.get("face_size", None)
+        from .screencast_layout import screencast_filtergraph
+        face_on_top = (mode == "screencast_top")
+        graph = screencast_filtergraph(orig_w, orig_h, w, h, fc, cnt, face_on_top=face_on_top, face_size=fsize).replace("[v]", "[framed];")
+    elif mode == "inset":
+        orig_w = face.get("width", w)
+        orig_h = face.get("height", h)
+        ibox = face.get("inset_box", (int(orig_w * 0.68), int(orig_h * 0.65), int(orig_w * 0.30), int(orig_h * 0.32)))
+        from .camera_inset import inset_filtergraph
+        graph = inset_filtergraph(orig_w, orig_h, w, h, ibox).replace("[v]", "[framed];")
     elif mode == "blur":
         graph = (f"[0:v]split=2[bg][fg];[bg]scale={w}:{h}:force_original_aspect_ratio=increase,"
                  f"crop={w}:{h},boxblur=20:2,eq=brightness=-0.13[back];"
@@ -146,14 +187,20 @@ def filter_graph(prefs: Preferences, face: dict, subtitle: str, force_blur=False
                  "[back][front]overlay=(W-w)/2:(H-h)/2:shortest=1[framed];")
     else:
         expression = center_expression(face.get("centers", [])) if mode == "auto" else "0.5"
+        cy_norm = face.get("face_centre_y", 0.38) if mode == "auto" else 0.5
+        y_expr = f"'max(0,min(ih-oh,ih*{cy_norm:.3f}-oh*0.38))'"
         graph = (f"[0:v]scale={w}:{h}:force_original_aspect_ratio=increase,"
-                 f"crop={w}:{h}:x='max(0,min(iw-ow,iw*({expression})-ow/2))':y=(ih-oh)/2[framed];")
+                 f"crop={w}:{h}:x='max(0,min(iw-ow,iw*({expression})-ow/2))':y={y_expr}[framed];")
     # Work on the source before padding/text; grading and reaction zoom never move the hook.
     filters = ["setpts=PTS-STARTPTS", "scale=w='trunc(iw*sar/2)*2':h=ih", "setsar=1"]
     if hdr:
         filters += ["zscale=t=linear:npl=100", "format=gbrpf32le", "zscale=p=bt709",
                     "tonemap=tonemap=mobius:desat=2", "zscale=t=bt709:m=bt709:r=limited", "format=yuv420p"]
-    if prefs.color_grade != "off":
+    if prefs.layout == "four_three_hook" or getattr(prefs, "fast_cut", False):
+        # Enhanced high-definition cinema color finish for 1080p full HD master
+        filters.append("eq=contrast=1.06:brightness=0.01:saturation=1.14:gamma=1.01")
+        filters.append("unsharp=5:5:0.35:5:5:0.15")
+    elif prefs.color_grade != "off":
         filters.append("eq=contrast=1.025:brightness=0:saturation=1.04:gamma=1.005" if prefs.color_grade == "natural"
                        else "eq=contrast=1.045:brightness=0:saturation=1.09:gamma=1.01")
         filters.append("unsharp=3:3:0.18:3:3:0")
@@ -161,16 +208,29 @@ def filter_graph(prefs: Preferences, face: dict, subtitle: str, force_blur=False
         beat = zoom[0]
         duration = max(.1, beat['end'] - beat['start'])
         factor = f"1+0.045*pow(sin(PI*min(1,max(0,(t-{beat['start']:.3f})/{duration:.3f}))),2)"
-        # Animate scale; keep crop dimensions and final canvas fixed.
-        sw, sh = face.get("width", w), face.get("height", w)
+        # Animate scale centered on the face to avoid lateral camera slip
+        sw = face.get("width", w)
+        sh = face.get("height", h)
+        fc_x = face.get("face_centre_x") or face.get("center", 0.5)
+        fc_y = face.get("face_centre_y", 0.38)
+        cx_val = float(fc_x) if isinstance(fc_x, (int, float)) else 0.5
+        cy_val = float(fc_y) if isinstance(fc_y, (int, float)) else 0.38
         filters += [f"scale=w='ceil({sw}*({factor})/2)*2':h='ceil({sh}*({factor})/2)*2':eval=frame",
-                    f"crop={sw}:{sh}"]
+                    f"crop={sw}:{sh}:x='(in_w-{sw})*{cx_val:.3f}':y='(in_h-{sh})*{cy_val:.3f}'"]
     graph = "[0:v]" + ",".join(filters) + "[graded];" + graph.replace("[0:v]", "[graded]")
     graph = graph.replace(":force_original_aspect_ratio=", ":flags=lanczos:force_original_aspect_ratio=")
+    if not graph.endswith(";"):
+        graph += ";"
     graph += f"[framed]setsar=1,fps={prefs.fps}"
     if prefs.captions or prefs.layout in ("square_hook", "four_three_hook") or prefs.overlay_text:
         # Subtitle filename is generated internally, and cwd avoids Windows drive/path escaping.
-        graph += f",ass=filename={subtitle}"
+        fonts_dir = (Path(__file__).parent / "assets" / "fonts").resolve()
+        if fonts_dir.is_dir():
+            safe_fonts_dir = escape_filter_value(fonts_dir)
+            fdir_arg = f":fontsdir='{safe_fonts_dir}'"
+        else:
+            fdir_arg = ""
+        graph += f",ass=filename={subtitle}{fdir_arg}"
     graph += "[out]"
     return graph, mode
 
@@ -194,24 +254,27 @@ async def quality_check(path: Path, clip: Clip, prefs: Preferences, cfg: Config,
     if float(match[1]) < -55:
         raise ValueError("Output audio is effectively silent")
     from .quality import visual_report
-    visual = await asyncio.to_thread(visual_report, path, square=prefs.layout == "square_hook", aspect_4_3=prefs.layout == "four_three_hook")
+    is_square = prefs.layout == "square_hook" and prefs.reframe not in ("split", "screencast", "screencast_top", "inset", "blur")
+    visual = await asyncio.to_thread(visual_report, path, square=is_square, aspect_4_3=prefs.layout == "four_three_hook")
     if visual["black_fraction"] >= .98:
         raise ValueError("Output video content is effectively black")
     return info | {"bytes": path.stat().st_size, "full_decode": "passed", "audio_level": "passed",
                    "max_volume_db": float(match[1]), "visual": visual}
 
 
-def video_encoder_args(cfg: Config, bitrate: int, fast: bool = False) -> list[str]:
+def video_encoder_args(cfg: Config, bitrate: int, fast: bool = False, high_quality: bool = False) -> list[str]:
     if cfg.video_encoder == "h264_nvenc":
         preset = "p1" if fast else "p6"
         tune = "ll" if fast else "hq"
+        cq = "16" if high_quality else "19"
         return ["-c:v", "h264_nvenc", "-gpu", str(cfg.gpu_device_index), "-preset", preset, "-tune", tune,
-                "-rc", "vbr", "-cq", "19", "-b:v", f"{bitrate}k", *([] if fast else
-                ["-rc-lookahead", "16", "-spatial-aq", "1", "-aq-strength", "8", "-bf", "3"])]
+                "-rc", "vbr", "-cq", cq, "-b:v", f"{bitrate}k", *([] if fast else
+                ["-rc-lookahead", "24", "-spatial-aq", "1", "-temporal-aq", "1", "-aq-strength", "8", "-bf", "3"])]
     if cfg.video_encoder == "libx264":
         threads = "0" if fast else "4"
-        preset = "ultrafast" if fast else "medium"
-        return ["-c:v", "libx264", "-threads", threads, "-preset", preset, "-crf", "19"]
+        preset = "ultrafast" if fast else "slow" if high_quality else "medium"
+        crf = "17" if high_quality else "19"
+        return ["-c:v", "libx264", "-threads", threads, "-preset", preset, "-crf", crf]
     raise ValueError("Unknown VIDEO_ENCODER; choose h264_nvenc or libx264")
 
 
@@ -227,7 +290,12 @@ async def render(source: Path, directory: Path, transcript: Transcript, clip: Cl
                             "-t", "0.01", "-f", "null", "-"], timeout=60, cancelled=cancelled)
     hdr = any(tag in color_info for tag in ("smpte2084", "arib-std-b67"))
     face_path = directory / f"clip_{clip.id:02}.vision.json"
-    if prefs.reframe == "auto" and (prefs.layout == "legacy" or prefs.smart_crop):
+    needs_vision = (
+        prefs.reframe in ("auto", "split", "screencast", "screencast_top", "inset")
+        or prefs.layout in ("split", "screencast", "screencast_top", "inset")
+        or (prefs.smart_crop and not getattr(prefs, "fast_cut", False))
+    )
+    if needs_vision:
         await run([sys.executable, "-m", "cliper.vision", str(source), str(clip.start), str(clip.end),
                    "--model", str(cfg.face_model_path.resolve()), str(face_path)], cancelled=cancelled, timeout=300)
         face = json.loads(face_path.read_text(encoding="utf-8"))
@@ -272,16 +340,18 @@ async def render(source: Path, directory: Path, transcript: Transcript, clip: Cl
         write_json(track_note, {"category": target_category, "path": str(track) if track else None,
                                 "gain": prefs.music_gain, "status": "selected" if track else "category folder is empty"})
     # Limit peak video bitrate with ample mux/audio headroom for Telegram's cloud API.
+    is_hq = prefs.layout == "four_three_hook" or getattr(prefs, "fast_cut", False) or prefs.export_quality == "high"
+    target_max = 20000 if is_hq else 16000
     bitrate = (min(6500, int((43_000_000 * 8 / length) / 1000) - 192) if prefs.export_quality == "compact"
-               else max(1800, round((16000 if prefs.fps == 60 else 10000) * (prefs.width / 1080) ** 2)))
-    target = directory / f"clip_{clip.id:02}.mp4"
-    partial = directory / f"clip_{clip.id:02}.partial.mp4"
+               else max(2400, round((target_max if prefs.fps == 60 else target_max * 0.7) * (prefs.width / 1080) ** 2)))
+    target = (directory / f"clip_{clip.id:02}.mp4").resolve()
+    partial = (directory / f"clip_{clip.id:02}.partial.mp4").resolve()
     fallback_fit = False
     for attempt in range(2):
         geometry = layout(prefs, face, fallback_fit)
         ass = write_captions(directory, transcript, clip, prefs, geometry)
         graph, mode = filter_graph(prefs, face, ass.name, force_blur=fallback_fit, zoom=edit_plan["zoom"], hdr=hdr)
-        audio_map = ["-map", "0:a:0", "-af", "loudnorm=I=-16:TP=-1.5:LRA=11"]
+        audio_map = ["-map", "0:a:0", "-af", LOUDNORM_FILTER if getattr(prefs, "loudnorm", True) else "loudnorm=I=-16:TP=-1.5:LRA=11"]
         audio_inputs = []
         if track or edit_plan["effects"]:
             from .speed_edit import audio_graph
@@ -294,10 +364,10 @@ async def render(source: Path, directory: Path, transcript: Transcript, clip: Cl
                    *audio_inputs, "-t", f"{length:.3f}",
                    "-filter_complex_threads", filter_threads, "-filter_complex", graph,
                    "-map", "[out]", *audio_map,
-                   *video_encoder_args(cfg, bitrate),
+                   *video_encoder_args(cfg, bitrate, high_quality=is_hq),
                    "-maxrate", f"{bitrate}k", "-bufsize", f"{bitrate * 2}k",
-                   "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
-                   "-movflags", "+faststart", "-map_metadata", "-1", str(partial)],
+                   "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "320k" if is_hq else "192k", "-ar", "48000",
+                   "-movflags", "+faststart", *METADATA_SCRUB, str(partial)],
                   cwd=directory, cancelled=cancelled, timeout=3600)
         try:
             qa = await quality_check(partial, clip, prefs, cfg, cancelled)
@@ -312,6 +382,15 @@ async def render(source: Path, directory: Path, transcript: Transcript, clip: Cl
                 raise
             continue
         partial.replace(target)
+        if getattr(prefs, "hook_banner", False):
+            h_text = getattr(prefs, "hook_banner_text", "") or clip.hook_text or clip.title
+            if h_text:
+                from .hooks import add_hook_to_video
+                hooked_tmp = target.with_suffix(".hooked.mp4")
+                h_style = getattr(prefs, "hook_banner_style", "pill")
+                h_pos = getattr(prefs, "hook_banner_position", "top")
+                if add_hook_to_video(str(target), h_text, str(hooked_tmp), position=h_pos, style=h_style):
+                    hooked_tmp.replace(target)
         from .quality import save_cover
         await asyncio.to_thread(save_cover, target, target.with_suffix(".cover.jpg"), qa["visual"]["suggested_cover_seconds"])
         write_json(directory / f"clip_{clip.id:02}.json", {

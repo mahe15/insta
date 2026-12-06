@@ -463,3 +463,41 @@ def test_project_music_selection_folder_track_and_sound_gain(web):
     assert saved_def_prefs["music_track"] is None
     assert saved_def_prefs["music_gain"] == 0.50
 
+
+def test_project_preferences_allows_editing_and_caption_presets(web, transcript, clip):
+    client, store, cfg = web
+    jid = ready_job(store, transcript, clip)
+
+    # Update editing settings including new caption preset, punch_in, loudnorm, and layout
+    update_res = client.put(f"/api/jobs/{jid}/preferences", json={
+        "style": "pill",
+        "caption_preset": "pill",
+        "punch_in": True,
+        "loudnorm": True,
+        "hook_banner": True,
+        "hook_banner_style": "pill",
+        "layout": "split",
+    })
+    assert update_res.status_code == 200
+    updated_data = update_res.json()
+    assert updated_data["style"] == "pill"
+    assert updated_data["caption_preset"] == "pill"
+    assert updated_data["punch_in"] is True
+    assert updated_data["loudnorm"] is True
+    assert updated_data["layout"] == "split"
+
+    # Verify persisted job prefs in DB
+    row = store.get(jid)
+    stored_prefs = json.loads(row["prefs"])
+    assert stored_prefs["style"] == "pill"
+    assert stored_prefs["caption_preset"] == "pill"
+    assert stored_prefs["punch_in"] is True
+
+    # Attempting to update non-editing discovery fields is properly rejected
+    disallowed_res = client.put(f"/api/jobs/{jid}/preferences", json={
+        "ai_provider": "openai",
+    })
+    assert disallowed_res.status_code == 400
+    assert "Only editing settings can be changed after discovery" in disallowed_res.text
+
+

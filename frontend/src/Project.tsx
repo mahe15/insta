@@ -32,6 +32,7 @@ import {
   TriangleAlert,
   X,
   Youtube,
+  Video,
 } from "lucide-react";
 import { api, dateTime, providerName, seconds } from "./api";
 import type { Clip, Job, YouTubeConnections, ScheduleAllResult } from "./types";
@@ -57,6 +58,22 @@ const categories = {
   chill_ambient: "Chill / Ambient",
   phonk: "Phonk",
 };
+
+export function XTwitterIcon({ size = 16, className = "" }: { size?: number; className?: string }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="currentColor"
+      className={className}
+      style={{ display: "inline-block", verticalAlign: "middle" }}
+    >
+      <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
+    </svg>
+  );
+}
+
 export default function Project() {
   const { id } = useParams(),
     navigate = useNavigate(),
@@ -74,6 +91,7 @@ export default function Project() {
     [dirty, setDirty] = useState(false),
     [editSettings, setEditSettings] = useState(false),
     [publishClip, setPublishClip] = useState<Clip | null>(null),
+    [publishPlatform, setPublishPlatform] = useState<"youtube" | "instagram" | "twitter" | "tiktok">("youtube"),
     [scheduleAllOpen, setScheduleAllOpen] = useState(false);
   const job = query.data,
     clips = job?.analysis?.clips || [],
@@ -146,6 +164,11 @@ export default function Project() {
           <h1>{job.title}</h1>
           <div className="project-heading-meta">
             <Badge state={job.state} />
+            {job.is_live && (
+              <span style={{ background: "#e11d48", color: "#fff", padding: "2px 8px", borderRadius: "4px", fontSize: "11px", fontWeight: 700 }}>
+                🔴 LIVE STREAM
+              </span>
+            )}
             <span>{dateTime(job.created)}</span>
             <span>{providerName(job.provider)}</span>
             {job.preferences?.fast_cut && (
@@ -374,7 +397,18 @@ export default function Project() {
                           className="shortlist-yt-live"
                           title="Published to YouTube Shorts"
                         >
-                          <span className="yt-dot" /> Live
+                          <span className="yt-dot" /> Live YT
+                        </span>
+                      ) : null}
+                      {c.publications?.some(
+                        (p) =>
+                          (p.platform === "twitter" || p.platform === "x") && p.state === "published",
+                      ) ? (
+                        <span
+                          className="shortlist-x-live"
+                          title="Published to X (Twitter)"
+                        >
+                          <span className="x-dot" /> Live X
                         </span>
                       ) : null}
                       {c.publications?.some((p) => p.state === "queued") ? (
@@ -394,13 +428,27 @@ export default function Project() {
                         role="button"
                         tabIndex={0}
                         className="shortlist-publish-btn"
-                        title="Publish now to YouTube Shorts"
+                        title="Publish options"
                         onClick={(e) => {
                           e.stopPropagation();
+                          setPublishPlatform("youtube");
                           setPublishClip(c);
                         }}
                       >
                         <Send size={11} /> Publish
+                      </span>
+                      <span
+                        role="button"
+                        tabIndex={0}
+                        className="shortlist-publish-btn shortlist-x-btn"
+                        title="Upload directly to X (Twitter)"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setPublishPlatform("twitter");
+                          setPublishClip(c);
+                        }}
+                      >
+                        <XTwitterIcon size={10} /> X
                       </span>
                     </div>
                   )}
@@ -450,7 +498,10 @@ export default function Project() {
                 job={job}
                 editable={editable}
                 onDirty={setDirty}
-                onPublish={setPublishClip}
+                onPublish={(c, plat) => {
+                  setPublishPlatform(plat || "youtube");
+                  setPublishClip(c);
+                }}
               />
             ) : (
               <div className="processing-empty">
@@ -541,6 +592,7 @@ export default function Project() {
         job={job}
         open={!!publishClip}
         setOpen={(v: boolean) => !v && setPublishClip(null)}
+        initialPlatform={publishPlatform}
       />
       <ScheduleAllModal
         job={job}
@@ -581,7 +633,7 @@ function ClipEditor({
   job: Job;
   editable: boolean;
   onDirty: (v: boolean) => void;
-  onPublish: (c: Clip) => void;
+  onPublish: (c: Clip, platform?: "youtube" | "instagram" | "twitter") => void;
 }) {
   const { notify, refresh } = useStudio(),
     [draft, setDraft] = useState({
@@ -664,9 +716,18 @@ function ClipEditor({
                 variant="primary"
                 icon={Send}
                 className="btn-publish-now-hero"
-                onClick={() => onPublish(clip)}
+                onClick={() => onPublish(clip, "youtube")}
               >
                 Publish now
+              </Button>
+              <Button
+                variant="secondary"
+                className="btn-upload-x-hero"
+                onClick={() => onPublish(clip, "twitter")}
+                title="Direct upload to X (Twitter)"
+              >
+                <XTwitterIcon size={14} />
+                Upload to X
               </Button>
               <a
                 className="button"
@@ -691,13 +752,15 @@ function ClipEditor({
                   <div className="live-banner-left">
                     <span className="live-dot" />
                     <strong>
-                      {pub.platform === "youtube"
-                        ? "YouTube Shorts"
-                        : "Instagram"}
+                      {pub.platform === "twitter" || pub.platform === "x"
+                        ? "X (Twitter)"
+                        : pub.platform === "youtube"
+                          ? "YouTube Shorts"
+                          : "Instagram"}
                     </strong>
                     <span>Live</span>
                   </div>
-                  {pub.platform === "youtube" && pub.media_id && (
+                  {pub.platform === "youtube" && pub.media_id ? (
                     <a
                       href={`https://www.youtube.com/shorts/${pub.media_id}`}
                       target="_blank"
@@ -706,7 +769,21 @@ function ClipEditor({
                     >
                       Watch Short <ExternalLink size={12} />
                     </a>
-                  )}
+                  ) : (pub.media_id?.startsWith("http") || pub.url) ? (
+                    <a
+                      href={pub.media_id?.startsWith("http") ? pub.media_id : (pub.url || undefined)}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="live-banner-link"
+                    >
+                      {pub.platform === "twitter" || pub.platform === "x"
+                        ? "View on X"
+                        : pub.platform === "instagram"
+                          ? "Watch Reel"
+                          : "View Post"}{" "}
+                      <ExternalLink size={12} />
+                    </a>
+                  ) : null}
                 </div>
               ))}
             {clip.publications
@@ -728,7 +805,11 @@ function ClipEditor({
                     </span>
                   </div>
                   <span className="scheduled-platform-pill">
-                    {pub.platform === "youtube" ? "YouTube Shorts" : "Instagram"}
+                    {pub.platform === "twitter" || pub.platform === "x"
+                      ? "X (Twitter)"
+                      : pub.platform === "youtube"
+                        ? "YouTube Shorts"
+                        : "Instagram"}
                   </span>
                 </div>
               ))}
@@ -1036,6 +1117,7 @@ function ProjectPreferences({
     try {
       const keys = [
         "style",
+        "caption_preset",
         "captions",
         "reframe",
         "width",
@@ -1043,6 +1125,20 @@ function ProjectPreferences({
         "color_grade",
         "export_quality",
         "layout",
+        "punch_in",
+        "punch_in_zoom",
+        "hook_banner",
+        "hook_banner_text",
+        "hook_banner_style",
+        "hook_banner_position",
+        "loudnorm",
+        "split_layout",
+        "screencast_layout",
+        "fast_cut",
+        "fast_cut_duration",
+        "fast_cut_skip_intro",
+        "fast_cut_top_text",
+        "active_speaker_cut",
         "music",
         "music_gain",
         "music_normalize",
@@ -1060,7 +1156,7 @@ function ProjectPreferences({
       await api(
         `/jobs/${job.id}/preferences`,
         "PUT",
-        Object.fromEntries(keys.map((k) => [k, draft[k]])),
+        Object.fromEntries(keys.filter((k) => k in draft).map((k) => [k, draft[k]])),
       );
       refresh();
       setOpen(false);
@@ -1083,10 +1179,22 @@ function ProjectPreferences({
         <Field label="Project layout">
           <select
             value={draft.layout}
-            onChange={(e) => setDraft({ ...draft, layout: e.target.value })}
+            onChange={(e) => {
+              const val = e.target.value;
+              if (["split", "screencast", "screencast_top", "inset"].includes(val)) {
+                setDraft({ ...draft, layout: val, reframe: val });
+              } else {
+                setDraft({ ...draft, layout: val });
+              }
+            }}
           >
             <option value="square_hook">Square video + hook</option>
-            <option value="legacy">Full vertical</option>
+            <option value="four_three_hook">4:3 Video + dual hook banners</option>
+            <option value="legacy">Full vertical (9:16)</option>
+            <option value="split">Split layout (Two speakers)</option>
+            <option value="screencast">Screencast (Screen on top, face below)</option>
+            <option value="screencast_top">Screencast (Face on top, screen below)</option>
+            <option value="inset">Camera inset</option>
           </select>
         </Field>
         <Field label="Project resolution">
@@ -1104,9 +1212,22 @@ function ProjectPreferences({
         <Field label="Project reframing">
           <select
             value={draft.reframe}
-            onChange={(e) => setDraft({ ...draft, reframe: e.target.value })}
+            onChange={(e) => {
+              const val = e.target.value;
+              if (["split", "screencast", "screencast_top", "inset"].includes(val)) {
+                setDraft({ ...draft, reframe: val, layout: val });
+              } else if (["split", "screencast", "screencast_top", "inset"].includes(draft.layout)) {
+                setDraft({ ...draft, reframe: val, layout: "legacy" });
+              } else {
+                setDraft({ ...draft, reframe: val });
+              }
+            }}
           >
-            <option value="auto">Face aware</option>
+            <option value="auto">Auto · face aware</option>
+            <option value="split">Split Stack · 2-Speaker podcast</option>
+            <option value="screencast">Screencast · Screen on top, face below</option>
+            <option value="screencast_top">Screencast · Face on top, screen below</option>
+            <option value="inset">Webcam Inset · OBS corner camera</option>
             <option value="center">Center crop</option>
             <option value="blur">Preserve frame + blur</option>
           </select>
@@ -1146,10 +1267,32 @@ function ProjectPreferences({
         <Field label="Project caption style">
           <select
             value={draft.style}
-            onChange={(e) => setDraft({ ...draft, style: e.target.value })}
+            onChange={(e) => setDraft({ ...draft, style: e.target.value, caption_preset: e.target.value })}
           >
-            {["studio", "bold", "minimal"].map((s) => (
-              <option key={s}>{s}</option>
+            {[
+              ["default", "Default · Anton yellow pop"],
+              ["hormozi", "Hormozi · Word reveal & shadow"],
+              ["pill", "Pill · CapCut/Submagic purple box"],
+              ["lime", "Lime · Neon high contrast box"],
+              ["oneword", "One Word · Large impact focus"],
+              ["clean", "Clean · Soft modern shadow"],
+              ["karaoke", "Karaoke · Coral"],
+              ["studio", "Studio · Mint cyan highlight"],
+              ["bold", "Bold · Yellow highlight"],
+              ["minimal", "Minimal · Clean white"],
+              ["tiktok", "TikTok · Red accent"],
+              ["reels", "Reels · Pink accent"],
+              ["shorts", "Shorts · Red pop"],
+              ["gold", "Gold · Glow accent"],
+              ["neon", "Neon · Green glow"],
+              ["cyber", "Cyber · Cyan glow"],
+              ["beast", "Beast · Impact yellow"],
+              ["boxed", "Boxed · Purple border"],
+              ["classic", "Classic · Verdana subtle"],
+            ].map(([val, label]) => (
+              <option key={val} value={val}>
+                {label}
+              </option>
             ))}
           </select>
         </Field>
@@ -1170,6 +1313,8 @@ function ProjectPreferences({
       {(
         [
           ["captions", "Burn in captions"],
+          ["punch_in", "Dynamic punch-in zooms"],
+          ["loudnorm", "Loudness normalization (-14 LUFS)"],
           ["smart_crop", "Track face groups"],
           ["preserve_wide_groups", "Preserve wide groups"],
           ["trim_edges", "Tidy clip edges"],
@@ -1186,7 +1331,7 @@ function ProjectPreferences({
             <Switch
               key={key}
               label={label}
-              checked={draft[key]}
+              checked={Boolean(draft[key as keyof typeof draft])}
               onChange={(v) => setDraft({ ...draft, [key]: v })}
             />
           ),
@@ -1237,11 +1382,13 @@ function PublishClipModal({
   job,
   open,
   setOpen,
+  initialPlatform = "youtube",
 }: {
   clip: Clip | null;
   job: Job;
   open: boolean;
   setOpen: (o: boolean) => void;
+  initialPlatform?: "youtube" | "instagram" | "twitter" | "tiktok";
 }) {
   const { notify, refresh } = useStudio();
   const connectionsQuery = useQuery({
@@ -1249,8 +1396,22 @@ function PublishClipModal({
     queryFn: () => api<YouTubeConnections>("/youtube/connections"),
     enabled: open,
   });
+  const xQuery = useQuery({
+    queryKey: ["x-overview"],
+    queryFn: () =>
+      api<{ settings: { handle: string; publishing_enabled: boolean } }>("/x"),
+    enabled: open,
+  });
+  const browsersQuery = useQuery({
+    queryKey: ["browser-sessions"],
+    queryFn: () => api<{ ok: boolean; profiles: any[]; config: any }>("/browsers"),
+    enabled: open,
+  });
 
-  const [platform, setPlatform] = useState<"youtube" | "instagram">("youtube");
+  const [platform, setPlatform] = useState<"youtube" | "instagram" | "twitter" | "tiktok">(
+    initialPlatform || "youtube",
+  );
+  const [browserProfile, setBrowserProfile] = useState<string>("bro-1");
   const [account, setAccount] = useState("main");
   const [title, setTitle] = useState("");
   const [caption, setCaption] = useState("");
@@ -1263,6 +1424,14 @@ function PublishClipModal({
     media_id: string;
     channel_title: string;
   } | null>(null);
+
+  useEffect(() => {
+    if (open) {
+      setPlatform(initialPlatform || "youtube");
+    }
+  }, [open, initialPlatform]);
+
+
 
   useEffect(() => {
     if (clip && open) {
@@ -1307,6 +1476,11 @@ function PublishClipModal({
         .map((t) => t.replace(/^#/, "").trim())
         .filter(Boolean);
 
+      const targetAccount =
+        platform === "twitter"
+          ? (account || browserProfile || "default")
+          : (platform === "youtube" ? account : (account || browserProfile));
+
       const res = await api<{
         ok: boolean;
         state: string;
@@ -1317,7 +1491,8 @@ function PublishClipModal({
         message?: string;
       }>(`/jobs/${job.id}/clips/${clip.id}/publish`, "POST", {
         platform,
-        account,
+        account: targetAccount,
+        profile: browserProfile,
         title,
         caption,
         hashtags: tagArray,
@@ -1331,9 +1506,16 @@ function PublishClipModal({
         setPublishedResult({
           url: res.url,
           media_id: res.media_id || "",
-          channel_title: res.channel_title || account,
+          channel_title:
+            res.channel_title ||
+            (platform === "twitter" ? `@${targetAccount}` : targetAccount),
         });
-        notify(res.message || "Published to YouTube Shorts successfully!");
+        notify(
+          res.message ||
+            (platform === "twitter"
+              ? "Published to X (Twitter)!"
+              : "Published to YouTube Shorts successfully!"),
+        );
       } else {
         notify(res.message || "Clip queued for publishing.");
         setOpen(false);
@@ -1349,10 +1531,13 @@ function PublishClipModal({
     if (publishedResult?.url) {
       void navigator.clipboard.writeText(publishedResult.url);
       setCopied(true);
-      notify("Shorts link copied to clipboard!");
+      notify("Link copied to clipboard!");
       setTimeout(() => setCopied(false), 2500);
     }
   }
+
+  const tweetCharCount =
+    title.length + (caption ? caption.length + 1 : 0) + (tags ? tags.length + 1 : 0);
 
   return (
     <Modal
@@ -1368,9 +1553,16 @@ function PublishClipModal({
           <div className="success-icon-badge">
             <CheckCircle2 size={36} color="#059669" />
           </div>
-          <h3>Published to YouTube Shorts!</h3>
+          <h3>
+            {platform === "twitter" ||
+            publishedResult.url.includes("x.com") ||
+            publishedResult.url.includes("twitter.com")
+              ? "Published to X (Twitter)!"
+              : "Published to YouTube Shorts!"}
+          </h3>
           <p className="success-channel">
-            Channel: <strong>{publishedResult.channel_title}</strong>
+            {platform === "twitter" ? "Account: " : "Channel: "}
+            <strong>{publishedResult.channel_title}</strong>
           </p>
           <div className="success-link-box">
             <span>{publishedResult.url}</span>
@@ -1386,7 +1578,8 @@ function PublishClipModal({
               rel="noreferrer"
               className="button button-primary"
             >
-              <ExternalLink size={14} /> Watch on YouTube
+              <ExternalLink size={14} />{" "}
+              {platform === "twitter" ? "Watch on X" : "Watch on YouTube"}
             </a>
             <Button onClick={() => setOpen(false)}>Close</Button>
           </div>
@@ -1413,9 +1606,76 @@ function PublishClipModal({
               <Globe size={16} />
               <span>Instagram Reels</span>
             </button>
+            <button
+              type="button"
+              className={`platform-pill ${platform === "twitter" ? "active x" : ""}`}
+              onClick={() => setPlatform("twitter")}
+            >
+              <XTwitterIcon size={15} />
+              <span>X (Twitter)</span>
+            </button>
+            <button
+              type="button"
+              className={`platform-pill ${platform === "tiktok" ? "active tt" : ""}`}
+              onClick={() => setPlatform("tiktok")}
+            >
+              <Video size={16} />
+              <span>TikTok</span>
+            </button>
           </div>
 
-          {platform === "youtube" ? (
+          {platform !== "youtube" && (
+            <div className="destination-account-card browser-profile-picker">
+              <Field
+                label="Chromium Browser Session"
+                hint="Select which of the 5 browser sessions (bro-1..bro-5) contains this social media account."
+              >
+                <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", marginTop: "4px" }}>
+                  {(["bro-1", "bro-2", "bro-3", "bro-4", "bro-5"] as const).map((pKey, idx) => {
+                    const profData = browsersQuery.data?.config?.profiles?.[pKey];
+                    const platKey = platform === "twitter" ? "twitter" : platform;
+                    const acctHandle = profData?.[platKey]?.handle;
+                    return (
+                      <button
+                        key={pKey}
+                        type="button"
+                        style={{
+                          padding: "6px 12px",
+                          borderRadius: "6px",
+                          border: browserProfile === pKey ? "2px solid var(--accent, #6366f1)" : "1px solid var(--border, #333)",
+                          background: browserProfile === pKey ? "var(--accent-dim, rgba(99,102,241,0.15))" : "var(--card-bg, #1e1e24)",
+                          color: browserProfile === pKey ? "#fff" : "var(--muted, #aaa)",
+                          cursor: "pointer",
+                          fontWeight: 500,
+                          fontSize: "12px",
+                        }}
+                        onClick={() => {
+                          setBrowserProfile(pKey);
+                          if (acctHandle) {
+                            setAccount(acctHandle);
+                          }
+                        }}
+                      >
+                        <strong>{pKey}</strong>
+                        {acctHandle ? ` (@${acctHandle})` : ` (#${idx + 1})`}
+                      </button>
+                    );
+                  })}
+                </div>
+              </Field>
+            </div>
+          )}
+
+          {platform === "twitter" ? (
+            <div className="destination-account-card">
+              <div style={{ display: "flex", alignItems: "center", gap: "10px", padding: "10px 14px", background: "rgba(255,255,255,0.03)", borderRadius: "8px", border: "1px solid var(--border, rgba(255,255,255,0.1))", color: "var(--muted, #aaa)", fontSize: "13px" }}>
+                <XTwitterIcon size={18} />
+                <span>
+                  Uploading directly to the active X account in <strong>{browserProfile}</strong>. No username verification required.
+                </span>
+              </div>
+            </div>
+          ) : platform === "youtube" ? (
             <div className="destination-account-card">
               <Field
                 label="YouTube Channel Destination"
@@ -1483,14 +1743,17 @@ function PublishClipModal({
           ) : (
             <div className="destination-account-card">
               <Field
-                label="Instagram Account"
-                hint="From config/instagram.json"
+                label="Instagram Handle"
+                hint="Direct browser publishing ready via Chromium profile. Sign in with scripts/instagram-login.ps1."
               >
-                <input
-                  value={account}
-                  onChange={(e) => setAccount(e.target.value)}
-                  placeholder="e.g. clips, main"
-                />
+                <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                  <span style={{ fontWeight: 600, color: "var(--muted)" }}>@</span>
+                  <input
+                    value={account}
+                    onChange={(e) => setAccount(e.target.value.replace(/^@/, ""))}
+                    placeholder="your_instagram_handle"
+                  />
+                </div>
               </Field>
             </div>
           )}
@@ -1500,21 +1763,31 @@ function PublishClipModal({
               label={
                 platform === "youtube"
                   ? "Shorts Title (#Shorts added automatically)"
-                  : "Post Title"
+                  : platform === "twitter"
+                    ? "X Post Headline"
+                    : "Post Title"
               }
               hint="Optimized from the clip's hook for maximum engagement"
             >
               <input
                 value={title}
-                maxLength={90}
+                maxLength={platform === "twitter" ? 180 : 90}
                 onChange={(e) => setTitle(e.target.value)}
                 placeholder="Clip title"
               />
             </Field>
 
             <Field
-              label="Description / Caption"
-              hint="Pre-filled with AI summary and excerpt"
+              label={
+                platform === "twitter"
+                  ? "Tweet Body / Details"
+                  : "Description / Caption"
+              }
+              hint={
+                platform === "twitter"
+                  ? "Will be combined with title and hashtags into the tweet"
+                  : "Pre-filled with AI summary and excerpt"
+              }
             >
               <textarea
                 rows={4}
@@ -1549,6 +1822,26 @@ function PublishClipModal({
                 </Field>
               )}
             </div>
+
+            {platform === "twitter" && (
+              <div
+                className={`char-counter ${tweetCharCount > 280 ? "warning" : ""}`}
+                style={{
+                  fontSize: "12px",
+                  display: "flex",
+                  justifyContent: "space-between",
+                  color: tweetCharCount > 280 ? "#ef4444" : "var(--muted)",
+                  padding: "4px 2px",
+                }}
+              >
+                <span>
+                  Estimated post length: {tweetCharCount} / 280 characters
+                </span>
+                {tweetCharCount > 280 && (
+                  <strong>(Trim to under 280 chars to avoid truncation)</strong>
+                )}
+              </div>
+            )}
           </div>
 
           <div className="modal-footer">
@@ -1580,8 +1873,16 @@ function PublishClipModal({
               onClick={() => void handlePublish(true)}
             >
               {submitting
-                ? "Publishing to YouTube..."
-                : `Publish Now to ${platform === "youtube" ? "YouTube Shorts" : "Instagram"}`}
+                ? platform === "twitter"
+                  ? "Publishing to X..."
+                  : "Publishing to YouTube..."
+                : `Publish Now to ${
+                    platform === "twitter"
+                      ? "X (Twitter)"
+                      : platform === "youtube"
+                        ? "YouTube Shorts"
+                        : "Instagram"
+                  }`}
             </Button>
           </div>
         </div>
@@ -1607,8 +1908,22 @@ function ScheduleAllModal({
     queryFn: () => api<YouTubeConnections>("/youtube/connections"),
     enabled: open,
   });
+  const xQuery = useQuery({
+    queryKey: ["x-overview"],
+    queryFn: () =>
+      api<{ settings: { handle: string; publishing_enabled: boolean } }>("/x"),
+    enabled: open,
+  });
+  const browsersQuery = useQuery({
+    queryKey: ["browser-sessions"],
+    queryFn: () => api<{ ok: boolean; profiles: any[]; config: any }>("/browsers"),
+    enabled: open,
+  });
 
-  const [platform, setPlatform] = useState<"youtube" | "instagram">("youtube");
+  const [platform, setPlatform] = useState<"youtube" | "instagram" | "twitter" | "tiktok">(
+    "youtube",
+  );
+  const [browserProfile, setBrowserProfile] = useState<string>("bro-1");
   const [account, setAccount] = useState("main");
   const [privacy, setPrivacy] = useState("public");
   const [gapHours, setGapHours] = useState(2.0);
@@ -1640,6 +1955,8 @@ function ScheduleAllModal({
     }
   }, [open, connectionsQuery.data]);
 
+
+
   const ytAccounts = connectionsQuery.data?.accounts || [];
   const selectedYtAccount = ytAccounts.find((a) => a.key === account);
 
@@ -1652,6 +1969,8 @@ function ScheduleAllModal({
         const isMatch =
           (targetPlat === "youtube" && (plat === "youtube" || plat === "yt")) ||
           (targetPlat === "instagram" && (plat === "instagram" || plat === "ig")) ||
+          ((targetPlat === "twitter" || targetPlat === "x") &&
+            (plat === "twitter" || plat === "x")) ||
           plat === targetPlat;
         return isMatch && p.state === "published";
       }),
@@ -1719,12 +2038,17 @@ function ScheduleAllModal({
       if (startMode === "custom" && customStartTime) {
         start_time = Math.floor(new Date(customStartTime).getTime() / 1000);
       }
+      const targetAccount =
+        platform === "twitter"
+          ? (account || browserProfile || "default")
+          : (platform === "youtube" ? account : (account || browserProfile));
       const res = await api<ScheduleAllResult>(
         `/jobs/${job.id}/schedule-all`,
         "POST",
         {
           platform,
-          account,
+          account: targetAccount,
+          profile: browserProfile,
           gap_hours: safeGap,
           publish_first_now: startMode === "now",
           start_time,
@@ -1773,7 +2097,13 @@ function ScheduleAllModal({
       title="Schedule All Clips"
       description={
         skippedLiveClips.length > 0
-          ? `Queue ${schedulableClips.length} remaining clips for automated staggered publishing (${skippedLiveClips.length} already live on ${platform === "youtube" ? "YouTube" : "Instagram"} skipped).`
+          ? `Queue ${schedulableClips.length} remaining clips for automated staggered publishing (${skippedLiveClips.length} already live on ${
+              platform === "youtube"
+                ? "YouTube"
+                : platform === "twitter"
+                  ? "X (Twitter)"
+                  : "Instagram"
+            } skipped).`
           : `Queue all ${renderedClips.length} rendered moments for automated staggered publishing.`
       }
     >
@@ -1787,7 +2117,7 @@ function ScheduleAllModal({
             All <strong>{scheduleResult.count} clips</strong> have been queued
             for release on{" "}
             <strong>
-              {scheduleResult.channel_title || scheduleResult.account}
+              {scheduleResult.channel_title || (scheduleResult.platform === "twitter" ? `@${scheduleResult.account}` : scheduleResult.account)}
             </strong>{" "}
             with a <strong>{scheduleResult.gap_hours} hour interval</strong>.
           </p>
@@ -1801,11 +2131,42 @@ function ScheduleAllModal({
             </div>
           )}
 
+          {(scheduleResult.platform === "twitter" ||
+            scheduleResult.platform === "x") && (
+            <div
+              className="schedule-cloud-notice"
+              style={{
+                borderColor: "rgba(255, 255, 255, 0.2)",
+                background: "rgba(255, 255, 255, 0.05)",
+              }}
+            >
+              <Sparkles size={16} color="#e7e9ea" />
+              <span>
+                <strong>Automated X Campaign Queued:</strong> All {scheduleResult.count} clips are scheduled in Cliper's publishing desk. Cliper's background publisher will automatically post each clip to <strong>@{scheduleResult.account}</strong> on X at each scheduled interval.
+              </span>
+            </div>
+          )}
+
+          {scheduleResult.platform === "instagram" && (
+            <div
+              className="schedule-cloud-notice"
+              style={{
+                borderColor: "rgba(225, 48, 108, 0.4)",
+                background: "rgba(225, 48, 108, 0.08)",
+              }}
+            >
+              <Sparkles size={16} color="#e1306c" />
+              <span>
+                <strong>Automated Instagram Reels Campaign Queued:</strong> All {scheduleResult.count} clips are scheduled in Cliper's publishing desk. Cliper's background publisher will automatically post each Reel to <strong>@{scheduleResult.account}</strong> on Instagram at each scheduled interval.
+              </span>
+            </div>
+          )}
+
           {scheduleResult.skipped_live_count && scheduleResult.skipped_live_count > 0 ? (
             <div className="schedule-success-skipped-banner">
               <CheckCheck size={14} color="#059669" />
               <span>
-                {scheduleResult.skipped_live_count} live clip{scheduleResult.skipped_live_count > 1 ? "s were" : " was"} already live on {scheduleResult.platform === "youtube" ? "YouTube" : "Instagram"} and omitted.
+                {scheduleResult.skipped_live_count} live clip{scheduleResult.skipped_live_count > 1 ? "s were" : " was"} already live on {scheduleResult.platform === "youtube" ? "YouTube" : scheduleResult.platform === "twitter" ? "X (Twitter)" : "Instagram"} and omitted.
               </span>
             </div>
           ) : null}
@@ -1834,10 +2195,20 @@ function ScheduleAllModal({
                       target="_blank"
                       rel="noreferrer"
                       className="schedule-item-yt-link"
-                      title="Open on YouTube"
+                      title={
+                        scheduleResult.platform === "twitter"
+                          ? "Open on X"
+                          : scheduleResult.platform === "instagram"
+                            ? "Open on Instagram"
+                            : "Open on YouTube"
+                      }
                     >
                       <ExternalLink size={11} />
-                      Shorts
+                      {scheduleResult.platform === "twitter"
+                        ? "X Post"
+                        : scheduleResult.platform === "instagram"
+                          ? "Reel"
+                          : "Shorts"}
                     </a>
                   )}
                   <span className="success-clip-badge">
@@ -1879,10 +2250,77 @@ function ScheduleAllModal({
               <Globe size={16} />
               <span>Instagram Reels</span>
             </button>
+            <button
+              type="button"
+              className={`platform-pill ${platform === "twitter" ? "active x" : ""}`}
+              onClick={() => setPlatform("twitter")}
+            >
+              <XTwitterIcon size={15} />
+              <span>X (Twitter)</span>
+            </button>
+            <button
+              type="button"
+              className={`platform-pill ${platform === "tiktok" ? "active tt" : ""}`}
+              onClick={() => setPlatform("tiktok")}
+            >
+              <Video size={16} />
+              <span>TikTok</span>
+            </button>
           </div>
 
+          {platform !== "youtube" && (
+            <div className="destination-account-card browser-profile-picker">
+              <Field
+                label="Chromium Browser Session"
+                hint="Select which of the 5 browser sessions (bro-1..bro-5) contains this social media account."
+              >
+                <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", marginTop: "4px" }}>
+                  {(["bro-1", "bro-2", "bro-3", "bro-4", "bro-5"] as const).map((pKey, idx) => {
+                    const profData = browsersQuery.data?.config?.profiles?.[pKey];
+                    const platKey = platform === "twitter" ? "twitter" : platform;
+                    const acctHandle = profData?.[platKey]?.handle;
+                    return (
+                      <button
+                        key={pKey}
+                        type="button"
+                        style={{
+                          padding: "6px 12px",
+                          borderRadius: "6px",
+                          border: browserProfile === pKey ? "2px solid var(--accent, #6366f1)" : "1px solid var(--border, #333)",
+                          background: browserProfile === pKey ? "var(--accent-dim, rgba(99,102,241,0.15))" : "var(--card-bg, #1e1e24)",
+                          color: browserProfile === pKey ? "#fff" : "var(--muted, #aaa)",
+                          cursor: "pointer",
+                          fontWeight: 500,
+                          fontSize: "12px",
+                        }}
+                        onClick={() => {
+                          setBrowserProfile(pKey);
+                          if (acctHandle) {
+                            setAccount(acctHandle);
+                          }
+                        }}
+                      >
+                        <strong>{pKey}</strong>
+                        {acctHandle ? ` (@${acctHandle})` : ` (#${idx + 1})`}
+                      </button>
+                    );
+                  })}
+                </div>
+              </Field>
+            </div>
+          )}
+
           {/* Destination channel */}
-          {platform === "youtube" ? (
+          {platform === "twitter" ? (
+            <div className="destination-account-card">
+              <div style={{ display: "flex", alignItems: "center", gap: "10px", padding: "10px 14px", background: "rgba(255,255,255,0.03)", borderRadius: "8px", border: "1px solid var(--border, rgba(255,255,255,0.1))", color: "var(--muted, #aaa)", fontSize: "13px" }}>
+                <XTwitterIcon size={18} />
+                <span>
+                  Clips will be automatically posted to the active X account in <strong>{browserProfile}</strong> on schedule.
+                </span>
+              </div>
+            </div>
+          ) : platform === "youtube" ? (
             <div className="destination-account-card">
               <Field
                 label="Target YouTube Channel"
@@ -1961,14 +2399,17 @@ function ScheduleAllModal({
           ) : (
             <div className="destination-account-card">
               <Field
-                label="Instagram Account"
-                hint="From config/instagram.json"
+                label="Instagram Handle"
+                hint="Your @handle. Automated background publisher uploads and posts reels to Instagram using your active browser session."
               >
-                <input
-                  value={account}
-                  onChange={(e) => setAccount(e.target.value)}
-                  placeholder="e.g. clips, main"
-                />
+                <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                  <span style={{ fontWeight: 600, color: "var(--muted)" }}>@</span>
+                  <input
+                    value={account}
+                    onChange={(e) => setAccount(e.target.value.replace(/^@/, ""))}
+                    placeholder="your_instagram_handle"
+                  />
+                </div>
               </Field>
             </div>
           )}

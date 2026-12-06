@@ -164,7 +164,38 @@ async def analyze(url, directory, prefs, cfg, progress, cancelled):
     from . import remote_media
     from .selection import NoSuitableClips, deduplicate, select
     await progress("Inspecting VOD metadata and available captions · no video download")
-    info = await remote_media.metadata(url, directory / "source-metadata", cfg, cancelled)
+    info = await remote_media.metadata(url, directory / "source-metadata", cfg, cancelled, prefs=prefs)
+    if info.get("is_live"):
+        live_mode = getattr(prefs, "live_mode", "past")
+        live_mins = prefs.live_past_minutes if live_mode == "past" else prefs.live_capture_minutes
+        capture_duration = live_mins * 60
+        is_twitch_or_kick = any(domain in url.lower() for domain in ("kick.com", "twitch.tv"))
+        if is_twitch_or_kick and live_mode == "past" and capture_duration > 180:
+            await progress("🔴 Live stream detected · Kick/Twitch live manifests keep ~30s buffer. Capping capture to recent 3m (use saved VOD for past hours)")
+            capture_duration = 180
+        elif live_mode == "past":
+            await progress(f"🔴 Live stream detected · clipping past {live_mins}m of broadcast (DVR catch-up)")
+        else:
+            await progress(f"🔴 Live stream detected · recording {live_mins}m live window")
+        captured_source, probed_info = await remote_media.capture_livestream(
+            url, directory / "live-capture", cfg, cancelled,
+            duration_seconds=capture_duration,
+            live_from_start=prefs.live_from_start,
+            live_mode=live_mode,
+            elapsed_seconds=info.get("elapsed_seconds"),
+            progress=progress
+        )
+        probed_info["is_live"] = True
+        reference = directory / "source.json"
+        write_json(reference, {"path": str(captured_source), "media": probed_info, "kind": "local", "url": url, "is_live": True})
+        await progress("Transcribing live stream speech with word timestamps")
+        from . import media
+        transcript = await media.transcribe(captured_source, directory, prefs, cfg, cancelled)
+        write_json(directory / "transcript.json", transcript.model_dump())
+        await progress("Selecting complete, compelling moments from live stream")
+        analysis = await select(transcript, prefs, cfg, progress)
+        write_json(directory / "analysis.json", analysis.model_dump())
+        return analysis
     key = digest({"version": VERSION, "url": url, "id": info.get("id"), "duration": info["duration"],
                   "language": prefs.language, "budget": prefs.scan_minutes, "focus": prefs.focus_times,
                   "max_seconds": prefs.max_seconds, "whisper_model": cfg.whisper_model,

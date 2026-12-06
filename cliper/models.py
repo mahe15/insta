@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+import re
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -63,22 +64,46 @@ class Preferences(Model):
     gemini_verify_captions: bool = True
     ai_provider: Literal["openai", "xai", "gemini", "chatgpt_browser", "heuristic"] | None = None
     ai_model: str | None = None
-    clips: int = Field(default=5, ge=1, le=10)
+    clips: int = Field(default=5, ge=1, le=500)
     min_seconds: int = Field(default=30, ge=6, le=90)
     max_seconds: int = Field(default=60, ge=6, le=120)
-    style: Literal["studio", "bold", "minimal"] = "studio"
+    style: Literal[
+        "default", "hormozi", "pill", "lime", "oneword", "clean", "karaoke",
+        "studio", "bold", "minimal", "tiktok", "reels", "shorts", "gold",
+        "neon", "cyber", "beast", "boxed", "classic"
+    ] = "default"
+    caption_preset: Literal[
+        "default", "hormozi", "pill", "lime", "oneword", "clean", "karaoke",
+        "studio", "bold", "minimal", "tiktok", "reels", "shorts", "gold",
+        "neon", "cyber", "beast", "boxed", "classic"
+    ] = "default"
     captions: bool = True
-    reframe: Literal["auto", "blur", "center"] = "auto"
+    reframe: Literal["auto", "blur", "center", "split", "screencast", "screencast_top", "inset"] = "auto"
     language: str = "auto"
     width: Literal[360, 720, 1080] = 1080
     fps: Literal[30, 60] = 60
     color_grade: Literal["off", "natural", "vivid"] = "natural"
     export_quality: Literal["high", "compact"] = "high"
     auto_render: bool = False
-    layout: Literal["square_hook", "four_three_hook", "legacy"] = "square_hook"
+    layout: Literal["square_hook", "four_three_hook", "legacy", "split", "screencast", "screencast_top", "inset"] = "square_hook"
+    punch_in: bool = True
+    punch_in_zoom: float = Field(default=1.12, ge=1.0, le=1.5)
+    hook_banner: bool = False
+    hook_banner_text: str = Field(default="", max_length=120)
+    hook_banner_style: Literal["pill", "classic", "dark", "yellow", "red", "outline", "outline_yellow"] = "pill"
+    hook_banner_position: Literal["top", "bottom", "center"] = "top"
+    loudnorm: bool = True
+    split_layout: bool = True
+    screencast_layout: bool = True
+    active_speaker_cut: bool = False
+    live_mode: Literal["past", "live_edge"] = "past"
+    live_past_minutes: int = Field(default=30, ge=1, le=720, description="Minutes of past live stream broadcast to clip (DVR mode)")
+    live_capture_minutes: int = Field(default=15, ge=1, le=180, description="Minutes of live stream to capture when recording live edge")
+    live_from_start: bool = Field(default=False, description="Attempt to download livestream from the start if DVR is available")
     fast_cut: bool = False
     fast_cut_duration: int = Field(default=90, ge=10, le=600)
     fast_cut_skip_intro: bool = False
+    fast_cut_top_text: str = Field(default="Guess The Movi name", max_length=120)
     music: bool = True
     music_ducking: bool = True
     music_override: str | None = Field(default=None, description="Force all clips to use this music category (e.g. 'phonk')")
@@ -99,6 +124,24 @@ class Preferences(Model):
     f2_skip_image_qa: bool = False
     selected_niche: str = "dark"
     enabled_niches: list[str] = Field(default_factory=lambda: ["dark", "men", "money", "tech", "finance"])
+
+    @model_validator(mode="before")
+    @classmethod
+    def sync_caption_styles(cls, data):
+        if not isinstance(data, dict):
+            return data
+        res = dict(data)
+        style = res.get("style")
+        preset = res.get("caption_preset")
+        if style and not preset:
+            res["caption_preset"] = style
+        elif preset and not style:
+            res["style"] = preset
+        elif style and preset and style != "default" and preset == "default":
+            res["caption_preset"] = style
+        elif style and preset and preset != "default" and style == "default":
+            res["style"] = preset
+        return res
 
     @model_validator(mode="after")
     def lengths(self):
@@ -198,10 +241,24 @@ class Proposal(Model):
                                ("caption", 1800), ("audience_value", 300)]:
             if isinstance(res.get(field), str) and len(res[field]) > max_len:
                 res[field] = res[field][:max_len]
-        if isinstance(res.get("hashtags"), list) and len(res["hashtags"]) > 5:
-            res["hashtags"] = res["hashtags"][:5]
-        if isinstance(res.get("hook_variants"), list) and len(res["hook_variants"]) > 3:
-            res["hook_variants"] = res["hook_variants"][:3]
+        ht = res.get("hashtags")
+        if isinstance(ht, str):
+            tags = re.findall(r"#\w+", ht)
+            if not tags:
+                tags = [t.strip() for t in ht.split(",") if t.strip()]
+            res["hashtags"] = tags[:5]
+        elif isinstance(ht, list):
+            res["hashtags"] = [str(t) for t in ht][:5]
+        elif ht is None:
+            res["hashtags"] = []
+
+        hv = res.get("hook_variants")
+        if isinstance(hv, str):
+            res["hook_variants"] = [s.strip() for s in hv.split("\n") if s.strip()][:3]
+        elif isinstance(hv, list):
+            res["hook_variants"] = [str(v) for v in hv][:3]
+        elif hv is None:
+            res["hook_variants"] = []
         allowed = {"first_segment", "last_segment", "title", "reason", "hook_text",
                    "ratings", "music_category", "caption", "hashtags", "hook_variants", "audience_value", "moment_type", "payoff_time"}
         return {k: v for k, v in res.items() if k in allowed}
@@ -215,9 +272,20 @@ class Proposals(Model):
     @classmethod
     def _sanitize_clips(cls, data):
         if not isinstance(data, dict):
+            if isinstance(data, list):
+                return {"clips": data}
             return data
+        if "result" in data:
+            res_val = data["result"]
+            if isinstance(res_val, list):
+                data = dict(data) | {"clips": res_val}
+            elif isinstance(res_val, dict) and "clips" in res_val:
+                data = dict(data) | {"clips": res_val["clips"]}
         raw_clips = data.get("clips")
-        if not isinstance(raw_clips, list):
+        if isinstance(raw_clips, dict):
+            raw_clips = [raw_clips]
+            data = dict(data) | {"clips": raw_clips}
+        elif not isinstance(raw_clips, list):
             return data
         valid = []
         for c in raw_clips:

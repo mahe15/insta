@@ -45,8 +45,9 @@ def generate_fast_cut_clips(
         clip_end = round(end, 3)
         clip_len = round(clip_end - clip_start, 1)
 
-        title = f"{title_prefix} {part_num}"
-        hook = f"{title_prefix} {part_num}"
+        sep = "-" if title_prefix == "Part" or "-" in title_prefix else " "
+        title = f"{title_prefix}{sep}{part_num}"
+        hook = title
         ratings = Ratings(hook=90, payoff=90, standalone=90, emotion=90, usefulness=90)
 
         clip = Clip(

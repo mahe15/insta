@@ -33,7 +33,7 @@ class Pipeline:
                       progress: Callable[[str], Awaitable[None]], cancelled=lambda: False) -> Analysis:
         directory.mkdir(parents=True, exist_ok=True)
         self.cfg.check_disk()
-        if prefs.editorial_profile == "ishowspeed" and source_input.startswith("https://"):
+        if prefs.editorial_profile == "ishowspeed" and source_input.startswith("https://") and any(h in source_input.lower() for h in ("youtube.com", "youtu.be")):
             from .gemini_clipping import youtube_url
             source_input = youtube_url(source_input)
         cache = directory / "analysis.json"
@@ -41,7 +41,8 @@ class Pipeline:
             return Analysis.model_validate_json(cache.read_text(encoding="utf-8"))
         if prefs.fast_cut:
             return await self.analyze_fast_cut(source_input, directory, prefs, progress, cancelled)
-        if prefs.clipping_mode == "gemini_browser":
+        reference = directory / "source.json"
+        if prefs.clipping_mode == "gemini_browser" and not reference.exists():
             from .gemini_clipping import analyze
             try:
                 return await analyze(source_input, directory, prefs, self.cfg, progress, cancelled)
@@ -55,8 +56,36 @@ class Pipeline:
                     prefs = prefs.model_copy(update={"clipping_mode": "audio_first"})
                 else:
                     raise
+
+        if source_input.startswith("https://") and not reference.exists():
+            from . import remote_media
+            try:
+                meta = await remote_media.metadata(source_input, directory / "source-metadata", self.cfg, cancelled, prefs=prefs)
+            except Exception:
+                meta = {}
+            if meta.get("is_live"):
+                live_mode = getattr(prefs, "live_mode", "past")
+                live_mins = prefs.live_past_minutes if live_mode == "past" else prefs.live_capture_minutes
+                capture_duration = live_mins * 60
+                is_twitch_or_kick = any(domain in source_input.lower() for domain in ("kick.com", "twitch.tv"))
+                if is_twitch_or_kick and live_mode == "past" and capture_duration > 180:
+                    await progress("🔴 Live stream detected · Kick/Twitch live manifests keep ~30s buffer. Capping capture to recent 3m (use saved VOD for past hours)")
+                    capture_duration = 180
+                elif live_mode == "past":
+                    await progress(f"🔴 Live stream detected · clipping past {live_mins}m of broadcast (DVR catch-up)")
+                else:
+                    await progress(f"🔴 Live stream detected · recording {live_mins}m live window")
+                source, info = await remote_media.capture_livestream(
+                    source_input, directory / "live-capture", self.cfg, cancelled,
+                    duration_seconds=capture_duration,
+                    live_from_start=prefs.live_from_start,
+                    live_mode=live_mode,
+                    elapsed_seconds=meta.get("elapsed_seconds"),
+                    progress=progress
+                )
+                info["is_live"] = True
+                write_json(reference, {"path": str(source), "media": info, "kind": "local", "url": source_input, "is_live": True})
         self.cfg.check_ai(prefs.ai_provider, prefs.ai_model)
-        reference = directory / "source.json"
         if source_input.startswith("https://") and (not reference.exists() or
                 json.loads(reference.read_text("utf-8")).get("kind") == "remote_index"):
             from .stream_scan import analyze
@@ -106,23 +135,55 @@ class Pipeline:
         if source_input.startswith("https://"):
             from . import remote_media
             await progress("Inspecting video metadata · Fast Cut")
-            info = await remote_media.metadata(source_input, directory / "source-metadata", self.cfg, cancelled)
-            duration = float(info["duration"])
-            title = info.get("title", "Video")
-            write_json(reference, {"path": "", "media": info, "kind": "remote_index", "url": source_input})
-            transcript = None
-            if prefs.captions:
-                try:
-                    track = await remote_media.captions(source_input, directory / "captions", info, prefs.language, self.cfg, cancelled)
-                    if track:
-                        from .stream_scan import parse_vtt
-                        transcript = parse_vtt(track[0].read_text("utf-8-sig"), duration, track[1])
-                except Exception:
-                    transcript = None
-            if transcript is None:
-                transcript = Transcript(language=prefs.language if prefs.language != "auto" else "en",
-                                        duration=duration, segments=[])
-            write_json(directory / "transcript.json", transcript.model_dump())
+            info = await remote_media.metadata(source_input, directory / "source-metadata", self.cfg, cancelled, prefs=prefs)
+            if info.get("is_live"):
+                live_mode = getattr(prefs, "live_mode", "past")
+                live_mins = prefs.live_past_minutes if live_mode == "past" else prefs.live_capture_minutes
+                capture_duration = live_mins * 60
+                is_twitch_or_kick = any(domain in source_input.lower() for domain in ("kick.com", "twitch.tv"))
+                if is_twitch_or_kick and live_mode == "past" and capture_duration > 180:
+                    await progress("🔴 Live stream detected · Kick/Twitch live manifests keep ~30s buffer. Capping capture to recent 3m · Fast Cut (use saved VOD for past hours)")
+                    capture_duration = 180
+                elif live_mode == "past":
+                    await progress(f"🔴 Live stream detected · clipping past {live_mins}m of broadcast · Fast Cut")
+                else:
+                    await progress(f"🔴 Live stream detected · recording {live_mins}m live window · Fast Cut")
+                captured_source, probed_info = await remote_media.capture_livestream(
+                    source_input, directory / "live-capture", self.cfg, cancelled,
+                    duration_seconds=capture_duration,
+                    live_from_start=prefs.live_from_start,
+                    live_mode=live_mode,
+                    elapsed_seconds=info.get("elapsed_seconds"),
+                    progress=progress
+                )
+                probed_info["is_live"] = True
+                duration = float(probed_info["duration"])
+                title = probed_info.get("title", "Live Stream")
+                write_json(reference, {"path": str(captured_source), "media": probed_info, "kind": "local", "url": source_input, "is_live": True})
+                source = captured_source
+                if prefs.captions:
+                    await progress("Transcribing live speech with word timestamps · Fast Cut")
+                    transcript = await media.transcribe(source, directory, prefs, self.cfg, cancelled)
+                else:
+                    transcript = Transcript(language="en", duration=duration, segments=[])
+                write_json(directory / "transcript.json", transcript.model_dump())
+            else:
+                duration = float(info["duration"])
+                title = info.get("title", "Video")
+                write_json(reference, {"path": "", "media": info, "kind": "remote_index", "url": source_input})
+                transcript = None
+                if prefs.captions:
+                    try:
+                        track = await remote_media.captions(source_input, directory / "captions", info, prefs.language, self.cfg, cancelled)
+                        if track:
+                            from .stream_scan import parse_vtt
+                            transcript = parse_vtt(track[0].read_text("utf-8-sig"), duration, track[1])
+                    except Exception:
+                        transcript = None
+                if transcript is None:
+                    transcript = Transcript(language=prefs.language if prefs.language != "auto" else "en",
+                                            duration=duration, segments=[])
+                write_json(directory / "transcript.json", transcript.model_dump())
         else:
             source = Path(source_input).resolve()
             if not source.is_file():

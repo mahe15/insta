@@ -77,6 +77,11 @@ async def doctor(cfg: Config, online: bool = False) -> bool:
         checks["Browser provider installed"] = bool(importlib.util.find_spec("playwright"))
         print("ChatGPT website session: run scripts/chatgpt-login.ps1 once; no API key required.")
     checks["JavaScript runtime for YouTube (Node or Deno)"] = bool(shutil.which("node") or shutil.which("deno"))
+    try:
+        ytdl_ver = (await run([sys.executable, "-m", "yt_dlp", "--no-update", "--version"], timeout=10)).strip()
+        checks[f"yt-dlp installed ({ytdl_ver})"] = True
+    except Exception:
+        checks["yt-dlp installed"] = False
     checks["Disk headroom"] = shutil.disk_usage(cfg.data_dir).free > cfg.min_free_disk_mb * 1024**2
     if online:
         if cfg.token:
@@ -175,7 +180,7 @@ async def local(cfg: Config, args):
     prefs = cfg.snapshot_ai(Preferences(clips=args.clips, min_seconds=args.min_seconds, max_seconds=args.max_seconds,
                                        width=args.width, reframe=args.reframe, scan_minutes=args.scan_minutes,
                                        focus_times=args.focus,
-                                       captions=not getattr(args, "no_captions", False)))
+                                       live_mode=getattr(args, "live_mode", "past"), live_past_minutes=getattr(args, "live_past_minutes", 30), live_capture_minutes=getattr(args, "live_capture_minutes", 15), live_from_start=getattr(args, "live_from_start", False), captions=not getattr(args, "no_captions", False)))
     source = args.source if args.source.startswith("https://") else str(Path(args.source).resolve())
     job = store.create(0, 0, source, prefs, cfg.max_active_jobs)
     directory = store.directory(job["id"])
@@ -212,9 +217,19 @@ def main():
     web.add_argument("--port", type=int, default=8788)
     web.add_argument("--no-engine", action="store_true", help="Serve controls without starting workers")
     web.add_argument("--open", action="store_true", help="Open the authenticated workspace in your browser")
-    sub.add_parser("browser-login", help="Open CLIPER's Chromium profile for manual ChatGPT login")
+    b_login = sub.add_parser("browser-login", help="Open a browser session (bro-1..bro-5) for social media logins")
+    b_login.add_argument("--profile", default="bro-1", help="Browser session profile (bro-1, bro-2, bro-3, bro-4, bro-5)")
+    b_login.add_argument("--platform", default="all", choices=["all", "instagram", "twitter", "x", "tiktok"], help="Platform tabs to open")
+    sub.add_parser("browser-status", help="Show connection status of all 5 browser profiles and 15 social accounts")
+    sub.add_parser("chatgpt-open", help="Open ChatGPT in the existing CLIPER chatgpt-profile browser session")
+    sub.add_parser("chatgpt-login", help="Open ChatGPT in the existing CLIPER chatgpt-profile browser session")
     sub.add_parser("gemini-login", help="Verify Gemini in the configured shared browser session")
-    sub.add_parser("x-login", help="Sign in to X in the existing shared Chromium profile")
+    x_log = sub.add_parser("x-login", help="Sign in to X in a specific Chromium profile")
+    x_log.add_argument("--profile", default="bro-1", help="Browser session profile (bro-1..bro-5)")
+    ig_log = sub.add_parser("instagram-login", help="Sign in to Instagram in a specific Chromium profile")
+    ig_log.add_argument("--profile", default="bro-1", help="Browser session profile (bro-1..bro-5)")
+    tt_log = sub.add_parser("tiktok-login", help="Sign in to TikTok in a specific Chromium profile")
+    tt_log.add_argument("--profile", default="bro-1", help="Browser session profile (bro-1..bro-5)")
     yt_auth = sub.add_parser("youtube-auth", help="Authorize a YouTube account using OAuth in your local browser")
     yt_auth.add_argument("--account", default=None, help="Account identifier key in config/youtube.json (e.g. main, podcast, gaming)")
     yt_auth.add_argument("--list", action="store_true", help="List all configured YouTube accounts and exit")
@@ -240,7 +255,11 @@ def main():
     process.add_argument("--min-seconds", type=int, default=30)
     process.add_argument("--max-seconds", type=int, default=60)
     process.add_argument("--width", type=int, choices=[720, 1080], default=1080)
-    process.add_argument("--reframe", choices=["auto", "blur", "center"], default="auto")
+    process.add_argument("--reframe", choices=["auto", "blur", "center", "split", "screencast", "screencast_top", "inset"], default="auto")
+    process.add_argument("--live-mode", choices=["past", "live_edge"], default="past", help="For ongoing live streams: past DVR catch-up or live_edge recording")
+    process.add_argument("--live-past-minutes", type=int, default=30, help="For live streams in past DVR mode: number of past minutes to analyze and clip (default: 30)")
+    process.add_argument("--live-capture-minutes", type=int, default=15, help="For live streams in live_edge mode: number of minutes to record from now (default: 15)")
+    process.add_argument("--live-from-start", action="store_true", help="For live streams: capture from the beginning of the broadcast DVR buffer")
     process.add_argument("--no-captions", action="store_true", help="Disable burned-in subtitles on rendered clips")
     process.add_argument("--analyze-only", action="store_true")
     sub.add_parser("cleanup", help="Delete expired finished jobs, never source files supplied via CLI")
@@ -294,9 +313,30 @@ def main():
             return
         if args.command == "doctor":
             sys.exit(0 if asyncio.run(doctor(cfg, args.online)) else 2)
-        if args.command == "browser-login":
+        if args.command in ("chatgpt-open", "chatgpt-login"):
             from .browser_provider import login
             asyncio.run(login(cfg))
+            return
+        if args.command == "browser-login":
+            from .social_browsers import open_browser_session
+            asyncio.run(open_browser_session(cfg, getattr(args, "profile", "bro-1"), platform=getattr(args, "platform", "all")))
+            return
+        if args.command == "browser-status":
+            from .social_browsers import get_profiles_status
+            statuses = get_profiles_status(cfg)
+            print("\n=========================================================================")
+            print("                 CLIPER MULTI-ACCOUNT BROWSER STATUS                     ")
+            print("=========================================================================")
+            for s in statuses:
+                print(f"Profile: {s['profile']} ({s['name']})")
+                print(f"  Storage: {s['size_mb']} MB ({s['file_count']} files) | Lock: {'BUSY' if s['is_locked'] else 'Ready'}")
+                print(f"  Instagram:  @{s['instagram'].get('handle') or '(not set)'} [{s['instagram'].get('notes', '')}]")
+                print(f"  X/Twitter:  @{s['twitter'].get('handle') or '(not set)'} [{s['twitter'].get('notes', '')}]")
+                print(f"  TikTok:     @{s['tiktok'].get('handle') or '(not set)'} [{s['tiktok'].get('notes', '')}]")
+                print("-------------------------------------------------------------------------")
+            print("To open a browser to log in, run:")
+            print("  python -m cliper browser-login --profile bro-1 --platform all")
+            print("Or execute scripts/bro-1-login.ps1 .. scripts/bro-5-login.ps1\n")
             return
         if args.command == "gemini-login":
             from .gemini_images import login
@@ -304,7 +344,15 @@ def main():
             return
         if args.command == "x-login":
             from .x_browser import login
-            asyncio.run(login(cfg))
+            asyncio.run(login(cfg, profile_name=getattr(args, "profile", "bro-1")))
+            return
+        if args.command == "instagram-login":
+            from .instagram_browser import login
+            asyncio.run(login(cfg, profile_name=getattr(args, "profile", "bro-1")))
+            return
+        if args.command == "tiktok-login":
+            from .tiktok_browser import login
+            asyncio.run(login(cfg, profile_name=getattr(args, "profile", "bro-1")))
             return
         if args.command == "youtube-auth":
             from .youtube_publishing import run_cli_auth, list_accounts_cli, suggest_next_account_key, get_youtube_config, get_token_path

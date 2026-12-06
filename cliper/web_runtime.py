@@ -9,7 +9,7 @@ from filelock import FileLock, Timeout
 from .controls import Controls
 from .faceless import FacelessWorker
 from .pipeline import Worker
-from .publishing import InstagramPublisher
+from .publishing import InstagramPublisher, XTwitterPublisher
 from .x_studio import XWorker
 from .youtube_publishing import YouTubePublisher
 
@@ -43,8 +43,9 @@ class WebRuntime:
         self.worker = Worker(self.cfg, self.store, quiet, quiet, deliver, web_only=True)
         self.tasks = [asyncio.create_task(self.worker.run()),
                       asyncio.create_task(FacelessWorker(controls, web_only=True).run()),
-                      asyncio.create_task(InstagramPublisher(controls.publications).run(quiet)),
+                      asyncio.create_task(InstagramPublisher(controls.publications, cfg=self.cfg).run(quiet)),
                       asyncio.create_task(YouTubePublisher(controls.publications, cfg=self.cfg).run(quiet)),
+                      asyncio.create_task(XTwitterPublisher(controls.publications, cfg=self.cfg).run(quiet)),
                       asyncio.create_task(XWorker(self.cfg, self.store).run())]
         self.mode = "local"
 

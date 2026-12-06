@@ -73,7 +73,22 @@ export default function Settings() {
   const [focusReset, setFocusReset] = useState(0);
   const dirty = JSON.stringify(draft) !== JSON.stringify(saved);
   function set<K extends keyof Preferences>(key: K, value: Preferences[K]) {
-    setDraft((p) => ({ ...p, [key]: value }));
+    setDraft((p) => {
+      const next = { ...p, [key]: value };
+      if (key === "style") {
+        next.caption_preset = value as string;
+      } else if (key === "caption_preset") {
+        next.style = value as string;
+      } else if (key === "reframe") {
+        const reframeVal = String(value);
+        if (["split", "screencast", "screencast_top", "inset"].includes(reframeVal)) {
+          next.layout = reframeVal;
+        } else if (["split", "screencast", "screencast_top", "inset"].includes(p.layout)) {
+          next.layout = "legacy";
+        }
+      }
+      return next;
+    });
   }
   async function save() {
     setBusy(true);
@@ -281,6 +296,10 @@ export default function Settings() {
                   ])}
                   {select("reframe", "Reframing", [
                     ["auto", "Auto · face aware"],
+                    ["split", "Split Stack · 2-Speaker podcast"],
+                    ["screencast", "Screencast · Screen on top, face below"],
+                    ["screencast_top", "Screencast · Face on top, screen below"],
+                    ["inset", "Webcam Inset · OBS corner camera"],
                     ["center", "Center crop"],
                     ["blur", "Preserve frame + blur"],
                   ])}
@@ -359,9 +378,25 @@ export default function Settings() {
                     "Romanized keeps Hindi as Hinglish with original word timing. English translations use phrase timing.",
                   )}
                   {select("style", "Caption style", [
-                    ["studio", "Studio · mint highlight"],
-                    ["bold", "Bold · yellow highlight"],
-                    ["minimal", "Minimal · white"],
+                    ["default", "Default · Anton yellow pop"],
+                    ["hormozi", "Hormozi · Word reveal & shadow"],
+                    ["pill", "Pill · CapCut/Submagic box"],
+                    ["lime", "Lime · Neon high contrast"],
+                    ["oneword", "One Word · Large impact focus"],
+                    ["clean", "Clean · Soft modern shadow"],
+                    ["karaoke", "Karaoke · Progressive fill"],
+                    ["studio", "Studio · Mint highlight"],
+                    ["bold", "Bold · Yellow highlight"],
+                    ["minimal", "Minimal · Clean white"],
+                    ["tiktok", "TikTok · Red accent"],
+                    ["reels", "Reels · Pink accent"],
+                    ["shorts", "Shorts · Red pop"],
+                    ["gold", "Gold · Glow accent"],
+                    ["neon", "Neon · Green glow"],
+                    ["cyber", "Cyber · Cyan glow"],
+                    ["beast", "Beast · Impact yellow"],
+                    ["boxed", "Boxed · Purple border"],
+                    ["classic", "Classic · Verdana subtle"],
                   ])}
                   <Field
                     label="Speech language"
@@ -377,6 +412,16 @@ export default function Settings() {
                   "captions",
                   "Burn in captions",
                   "Keep readable word-timed subtitles in the finished video.",
+                )}
+                {toggle(
+                  "punch_in" as any,
+                  "Dynamic punch-in zooms",
+                  "Smooth push-in zoom on high-energy audio emphasis beats.",
+                )}
+                {toggle(
+                  "loudnorm" as any,
+                  "Broadcast loudness normalization",
+                  "Normalize audio to -14 LUFS standard matching TikTok, Reels and Shorts.",
                 )}
               </section>
               <section className="settings-section">
@@ -520,10 +565,50 @@ export default function Settings() {
                     "clips",
                     "Clips to discover",
                     1,
-                    10,
+                    500,
                     "The engine can return fewer complete moments.",
                   )}
                 </div>
+                <SectionTitle
+                  title="Ongoing live streams"
+                  note="Clip what already aired (DVR catch-up) or record ongoing live broadcasts."
+                />
+                <div className="form-grid">
+                  <Field
+                    label="Live clipping mode"
+                    hint="Past DVR downloads already broadcasted stream minutes at top network speed."
+                  >
+                    <select
+                      value={draft.live_mode || "past"}
+                      onChange={(e) => set("live_mode" as any, e.target.value)}
+                    >
+                      <option value="past">Clip Past Stream (DVR Catch-up)</option>
+                      <option value="live_edge">Record Live Edge (From Now)</option>
+                    </select>
+                  </Field>
+                  {draft.live_mode !== "live_edge" ? (
+                    number(
+                      "live_past_minutes" as any,
+                      "Past broadcast window · minutes",
+                      1,
+                      720,
+                      "How many past minutes of the live stream to analyze (default: 30m).",
+                    )
+                  ) : (
+                    number(
+                      "live_capture_minutes" as any,
+                      "Live capture window · minutes",
+                      1,
+                      180,
+                      "Minutes of ongoing broadcast to record before clipping (default: 15m).",
+                    )
+                  )}
+                </div>
+                {toggle(
+                  "live_from_start" as any,
+                  "Capture from stream start (fragment 0)",
+                  "Download from the very beginning of the live stream where host DVR is available (YouTube, Twitch).",
+                )}
                 <FocusField
                   key={focusReset}
                   onValidityChange={setFocusInvalid}

@@ -188,7 +188,12 @@ def sanitize_json_quotes(text: str) -> str:
 
 def parse_result(raw: str, request_id: str, result_type):
     """Accept a complete JSON object, optionally enclosed in a code fence or surrounding text."""
-    content = raw.strip().replace("\r\n", "\n")
+    import unicodedata
+    # Normalize unicode to convert stylized mathematical script characters to standard text
+    clean_raw = unicodedata.normalize("NFKD", raw.strip().replace("\r\n", "\n"))
+    # Clean markdown escape artifacts (e.g. \_ -> _, \# -> #, \[ -> [, \] -> ])
+    content = re.sub(r'\\([^"\\/bfnrtu])', r'\1', clean_raw)
+
     fence_match = re.search(r"```(?:json)?\s*\n?(.*?)\n?```", content, re.DOTALL | re.IGNORECASE)
     if fence_match:
         content = fence_match.group(1).strip()
@@ -201,9 +206,8 @@ def parse_result(raw: str, request_id: str, result_type):
 
     start = content.find("{")
     end = content.rfind("}")
-    if start == -1 or end <= start:
-        raise ValueError("Expected one JSON object")
-    content = content[start:end+1]
+    if start != -1 and end > start:
+        content = content[start:end+1]
 
     content = re.sub(r'\.replace\([^)]*\)', '', content)
 
@@ -215,6 +219,7 @@ def parse_result(raw: str, request_id: str, result_type):
             result[key] = value
         return result
 
+    value = None
     try:
         value = json.loads(content, object_pairs_hook=unique)
     except (json.JSONDecodeError, ValueError) as jde:
@@ -225,32 +230,70 @@ def parse_result(raw: str, request_id: str, result_type):
         sanitized = sanitize_json_quotes(content)
         try:
             value = json.loads(sanitized, object_pairs_hook=unique)
-        except (json.JSONDecodeError, ValueError):
+        except Exception:
             try:
-                repaired = json_repair.repair_json(sanitized)
-                value = json.loads(repaired, object_pairs_hook=unique)
+                value = json_repair.repair_json(sanitized, return_objects=True)
             except Exception:
                 try:
-                    repaired = json_repair.repair_json(content)
-                    value = json.loads(repaired, object_pairs_hook=unique)
+                    value = json_repair.repair_json(content, return_objects=True)
                 except Exception:
                     raise ValueError("Expected one JSON object") from jde
 
-    if not isinstance(value, dict):
-        raise ValueError("Expected a JSON object")
+    # Resolve target structure from value (handling dict or list)
+    target = None
+    if isinstance(value, list):
+        if result_type is Proposals or (hasattr(result_type, "__name__") and result_type.__name__ == "Proposals"):
+            clips = []
+            for item in value:
+                if isinstance(item, dict):
+                    if "first_segment" in item and "last_segment" in item:
+                        clips.append(item)
+                    elif "clips" in item:
+                        c = item["clips"]
+                        if isinstance(c, list):
+                            clips.extend(c)
+                        elif isinstance(c, dict):
+                            clips.append(c)
+                    elif "result" in item and isinstance(item["result"], dict) and "clips" in item["result"]:
+                        c = item["result"]["clips"]
+                        if isinstance(c, list):
+                            clips.extend(c)
+                        elif isinstance(c, dict):
+                            clips.append(c)
+            if clips:
+                target = {"clips": clips}
+        if target is None:
+            if len(value) == 1 and isinstance(value[0], dict):
+                target = value[0]
+            else:
+                target = {"result": value}
+    elif isinstance(value, dict):
+        req_raw = str(value.get("request_id", "")).strip()
+        req_clean = re.sub(r"[\s-]+", "", req_raw)
+        expected_clean = re.sub(r"[\s-]+", "", request_id)
 
-    req_raw = str(value.get("request_id", "")).strip()
-    req_clean = re.sub(r"[\s-]+", "", req_raw)
-    expected_clean = re.sub(r"[\s-]+", "", request_id)
-
-    if "result" in value and isinstance(value["result"], dict):
-        if req_raw and req_clean != expected_clean:
+        if "result" in value:
+            res_val = value["result"]
+            if req_raw and req_clean != expected_clean:
+                raise ValueError("Response does not match the current request")
+            if isinstance(res_val, list) and (result_type is Proposals or getattr(result_type, "__name__", "") == "Proposals"):
+                target = {"clips": res_val}
+            elif isinstance(res_val, dict):
+                if "clips" in res_val and isinstance(res_val["clips"], dict):
+                    target = dict(res_val) | {"clips": [res_val["clips"]]}
+                else:
+                    target = res_val
+            else:
+                target = value
+        elif not req_raw or req_clean == expected_clean:
+            if "clips" in value and isinstance(value["clips"], dict):
+                target = {k: ([v] if k == "clips" else v) for k, v in value.items() if k != "request_id"}
+            else:
+                target = {k: v for k, v in value.items() if k != "request_id"}
+        else:
             raise ValueError("Response does not match the current request")
-        target = value["result"]
-    elif not req_raw or req_clean == expected_clean:
-        target = {k: v for k, v in value.items() if k != "request_id"}
     else:
-        raise ValueError("Response does not match the current request")
+        raise ValueError("Expected a JSON object")
 
     try:
         return result_type.model_validate(target, strict=True)
@@ -317,10 +360,11 @@ STEALTH_SCRIPT = """
 
 
 class BrowserEditorialClient:
-    def __init__(self, cfg: Config):
+    def __init__(self, cfg: Config, profile_name: str | None = None):
         self.cfg = cfg
-        self.profile = cfg.data_dir / "browsers" / "chatgpt-profile"
-        self.lock = FileLock(str(self.profile.with_suffix(".lock")), timeout=0)
+        self.profile_name = (profile_name or "chatgpt-profile").strip()
+        self.profile = cfg.data_dir / "browsers" / self.profile_name
+        self.lock = FileLock(str(self.profile.with_suffix(".lock")), timeout=15)
         self.playwright = None
         self.context = None
         self.browser_cdp = None
@@ -343,7 +387,7 @@ class BrowserEditorialClient:
         try:
             self.lock.acquire()
         except Timeout:
-            raise BrowserBusyError("The AI browser is busy. Finish or close its login session first.") from None
+            raise BrowserBusyError(f"The AI browser '{self.profile_name}' is busy. Finish or close its login session first.") from None
         try:
             self.playwright = await async_playwright().start()
             cdp_url = os.getenv("CLIPER_BROWSER_CDP_URL", "").strip()
@@ -570,14 +614,7 @@ class BrowserEditorialClient:
             observed_links = []
             for attempt in range(2):
                 self.last_web_links = []
-                try:
-                    raw = await self.exchange(payload)
-                except BrowserProviderError as exc:
-                    if attempt == 0:
-                        log.warning("Attempt 0 browser exchange failed (%s); retrying in 3s...", exc)
-                        await asyncio.sleep(3)
-                        continue
-                    raise
+                raw = await self.exchange(payload)
                 observed_links.extend(self.last_web_links)
                 self.last_web_links = list(dict.fromkeys(observed_links))[:80]
                 try:

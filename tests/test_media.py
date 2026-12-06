@@ -97,3 +97,47 @@ async def test_real_ffmpeg_render_and_quality_check(tmp_path, cfg, transcript, c
     output = await render(source, tmp_path / "tracking", transcript, short,
                           prefs.model_copy(update={"reframe": "auto", "style": "bold"}), cfg, lambda: False)
     assert output.stat().st_size > 1000
+
+
+def test_ytdl_arguments_no_forced_android_sabr(cfg):
+    from cliper.remote_media import arguments
+    args = arguments("https://youtu.be/WkMr5zNqgwM", cfg, "test_stem")
+    assert "--no-update" in args
+    # Default must not force android,web because of YouTube SABR streaming
+    assert not any("player_client=android,web" in arg for arg in args)
+
+
+def test_ytdl_arguments_respects_custom_client_and_cookies(cfg, tmp_path):
+    from cliper.remote_media import arguments
+    cookie_file = tmp_path / "cookies.txt"
+    cookie_file.write_text("# Netscape HTTP Cookie File", encoding="utf-8")
+    cfg.ytdl_player_client = "tv_embedded"
+    cfg.ytdl_cookies_file = str(cookie_file)
+    try:
+        args = arguments("https://youtu.be/WkMr5zNqgwM", cfg, "test_stem")
+        assert "--extractor-args" in args
+        assert "youtube:player_client=tv_embedded" in args
+        assert "--cookies" in args
+        assert str(cookie_file.resolve()) in args
+    finally:
+        cfg.ytdl_player_client = ""
+        cfg.ytdl_cookies_file = ""
+
+
+async def test_execute_retries_with_android_on_youtube_bot_or_429(cfg, tmp_path, monkeypatch):
+    from cliper.remote_media import execute
+    attempts = []
+
+    async def mock_run(args, **kwargs):
+        attempts.append(list(args))
+        if len(attempts) == 1:
+            raise RuntimeError("ERROR: [youtube] Sign in to confirm you're not a bot. Use --cookies")
+        return ""
+
+    monkeypatch.setattr("cliper.remote_media.run", mock_run)
+    initial_args = ["python", "-m", "yt_dlp", "--", "https://youtube.com/watch?v=123"]
+    await execute(initial_args, tmp_path, cfg, lambda: False)
+    assert len(attempts) == 2
+    assert any("youtube:player_client=android" in a for a in attempts[1])
+
+

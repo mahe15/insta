@@ -10,8 +10,8 @@ DEFAULT_HOSTS = tuple(host for hosts in PLATFORMS.values() for host in hosts)
 
 
 def help_text():
-    return ("Normal clipping accepts public videos, saved broadcasts and clips from: " + ", ".join(PLATFORMS)
-        + ".\nUse a specific VOD/clip URL for Kick or Twitch. Ongoing live channels, DRM and unavailable/private "
+    return ("Normal clipping accepts public videos, saved broadcasts, ongoing live streams, and clips from: " + ", ".join(PLATFORMS)
+        + ".\nOngoing live streams from YouTube, Twitch, Kick, Rumble, etc. are automatically captured via past DVR catch-up (default past 30 minutes) or live-edge recording and clipped. DRM and private "
           "videos are not captured. Platform availability depends on yt-dlp and the host.\n"
           "Long VODs: captions first, then budgeted audio windows. /scan 24 sets a 24-minute scan budget; "
           "/focus 01:20:00 08:10:00 prioritizes known moments. Partial scans can miss highlights.")

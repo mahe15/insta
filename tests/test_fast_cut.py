@@ -16,12 +16,12 @@ def test_fast_cut_slicing_90s():
     clips = generate_fast_cut_clips(duration=180.0, chunk_duration=90.0, skip_intro=False)
     assert len(clips) == 2
     assert clips[0].id == 1
-    assert clips[0].title == "Part 1"
+    assert clips[0].title == "Part-1"
     assert clips[0].start == 0.0
     assert clips[0].end == 90.0
 
     assert clips[1].id == 2
-    assert clips[1].title == "Part 2"
+    assert clips[1].title == "Part-2"
     assert clips[1].start == 90.0
     assert clips[1].end == 180.0
 
@@ -30,28 +30,28 @@ def test_fast_cut_two_hour_video():
     # 2 hours (7200 seconds) sliced into 90s clips -> 80 parts
     clips = generate_fast_cut_clips(duration=7200.0, chunk_duration=90.0, skip_intro=False)
     assert len(clips) == 80
-    assert clips[0].title == "Part 1"
+    assert clips[0].title == "Part-1"
     assert clips[0].start == 0.0
     assert clips[0].end == 90.0
 
-    assert clips[79].title == "Part 80"
+    assert clips[79].title == "Part-80"
     assert clips[79].start == 7110.0
     assert clips[79].end == 7200.0
 
 
 def test_fast_cut_skip_first_3_min():
     # 600s video (10 min), skip first 3 min (180s) -> remaining 420s -> 90s chunks
-    # 180 to 270 (Part 1), 270 to 360 (Part 2), 360 to 450 (Part 3), 450 to 540 (Part 4), 540 to 600 (Part 5, 60s)
+    # 180 to 270 (Part-1), 270 to 360 (Part-2), 360 to 450 (Part-3), 450 to 540 (Part-4), 540 to 600 (Part-5, 60s)
     clips = generate_fast_cut_clips(duration=600.0, chunk_duration=90.0, skip_intro=True, skip_seconds=180.0)
     assert len(clips) == 5
     assert clips[0].id == 1
-    assert clips[0].title == "Part 1"
+    assert clips[0].title == "Part-1"
     assert clips[0].start == 180.0
     assert clips[0].end == 270.0
     assert clips[0].editorial["skip_intro_applied"] is True
 
     assert clips[4].id == 5
-    assert clips[4].title == "Part 5"
+    assert clips[4].title == "Part-5"
     assert clips[4].start == 540.0
     assert clips[4].end == 600.0
 
@@ -62,7 +62,7 @@ def test_fast_cut_adjustable_duration():
     assert len(clips) == 4
     for i, c in enumerate(clips, 1):
         assert c.id == i
-        assert c.title == f"Part {i}"
+        assert c.title == f"Part-{i}"
         assert c.end - c.start == 45.0
 
 
@@ -90,8 +90,8 @@ def test_four_three_layout_geometry():
     assert geo["video_width"] == 1080
     assert geo["video_height"] == 810  # 1080 * 3 / 4
     assert geo["video_y"] == 555        # (1920 - 810) // 2
-    assert geo["hook_bottom"] == 528    # 555 - 27 (sits cleanly above video box)
-    assert geo["caption_bottom"] == 1306
+    assert geo["hook_top"] == 474       # sits cleanly in upper black margin above video box
+    assert geo["hook_bottom"] == 1468    # sits cleanly in lower black margin below video box
 
 
 def test_four_three_captions_part_header(tmp_path):
@@ -100,21 +100,27 @@ def test_four_three_captions_part_header(tmp_path):
         id=1,
         start=0.0,
         end=90.0,
-        title="Part 1",
-        reason="Fast Cut Part 1",
-        hook_text="Part 1",
+        title="Part-1",
+        reason="Fast Cut Part-1",
+        hook_text="Part-1",
         score=90,
         ratings=Ratings(hook=90, payoff=90, standalone=90, emotion=90, usefulness=90),
-        text="Part 1",
+        text="Part-1",
         selection_method="fast_cut"
     )
     transcript = Transcript(language="en", duration=90.0, segments=[])
     ass_path = write_captions(tmp_path, transcript, clip, prefs)
     content = ass_path.read_text("utf-8-sig")
 
-    # Header title is rendered at hook_bottom (528) with \an2 (bottom center)
-    assert "\\pos(540,528)" in content
-    assert "Part 1" in content
+    # Top Header is rendered with "Guess The Movi name" in golden yellow and Sequel font
+    assert "Guess The Movi name" in content
+    assert "\\fnSequel" in content
+    assert "\\1c&H0010D4FF&" in content
+
+    # Bottom Header is rendered with "Part-1" at hook_bottom (1468) in white and Sequel font
+    assert "\\pos(540,1468)" in content
+    assert "Part-1" in content
+    assert "\\1c&H00FFFFFF&" in content
 
 
 def test_four_three_filter_graph():
@@ -164,9 +170,9 @@ async def test_pipeline_analyze_fast_cut(tmp_path):
         assert analysis.method == "fast_cut"
         assert analysis.duration == 270.0
         assert len(analysis.clips) == 3
-        assert analysis.clips[0].title == "Part 1"
-        assert analysis.clips[1].title == "Part 2"
-        assert analysis.clips[2].title == "Part 3"
+        assert analysis.clips[0].title == "Part-1"
+        assert analysis.clips[1].title == "Part-2"
+        assert analysis.clips[2].title == "Part-3"
         assert (source_dir / "analysis.json").exists()
     finally:
         media.probe = orig_probe
@@ -263,7 +269,7 @@ def test_fast_cut_publishing_and_scheduling(tmp_path):
             sched_data = sched_resp.json()
             assert sched_data["ok"] is True
             assert sched_data["count"] == 3
-            assert sched_data["items"][0]["title"] == "Part 1"
-            assert sched_data["items"][1]["title"] == "Part 2"
-            assert sched_data["items"][2]["title"] == "Part 3"
+            assert sched_data["items"][0]["title"] == "Part-1"
+            assert sched_data["items"][1]["title"] == "Part-2"
+            assert sched_data["items"][2]["title"] == "Part-3"
 

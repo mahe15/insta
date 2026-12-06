@@ -150,7 +150,7 @@ class PublishStore:
             if platform:
                 scope += f" AND platform='{platform}'"
             db.execute("UPDATE publications SET state='queued' WHERE state='preparing'" + scope)
-            target_name = "YouTube Studio" if platform == "youtube" else "Instagram"
+            target_name = "YouTube Studio" if platform == "youtube" else ("X (Twitter)" if platform in ("twitter", "x") else "Instagram")
             db.execute(f"UPDATE publications SET state='uncertain',error='Interrupted during publish; inspect {target_name}' "
                        f"WHERE state='publishing'" + scope)
 
@@ -206,10 +206,41 @@ def stage_assets(paths: list[str], identity: str, expected_hashes=None) -> list[
 
 
 class InstagramPublisher:
-    def __init__(self, store: PublishStore, client=None):
-        self.store, self.client = store, client
+    def __init__(self, store: PublishStore, client=None, cfg=None):
+        from .config import Config
+        self.store, self.client, self.cfg = store, client, cfg or Config.load()
+
+    async def process_browser(self, post):
+        handle = post["account"] or "clips"
+        payload = json.loads(post["payload"])
+        paths = payload.get("paths", [])
+        if not paths:
+            raise ValueError("No video media path in publication payload")
+        video_path = Path(paths[0])
+        if not video_path.is_file():
+            raise ValueError(f"Publication video asset not found: {video_path}")
+        caption = payload.get("caption") or payload.get("title") or "New Reel"
+        alt = payload.get("title", "")
+        self.store.update(post["id"], state="publishing")
+
+        def submitting():
+            self.store.update(post["id"], state="publishing")
+
+        from .social_browsers import resolve_profile
+        profile_name = resolve_profile("instagram", handle, payload)
+        from .instagram_browser import InstagramBrowser
+        async with InstagramBrowser(self.cfg, profile_name=profile_name) as browser:
+            url = await browser.publish(handle, caption, video_path, alt, submitting)
+
+        self.store.update(post["id"], state="published", media_id=url, published_at=time.time(), error="")
+        return url
 
     async def process(self, post):
+        if self.client is None:
+            return await self.process_browser(post)
+        return await self.process_graph_api(post)
+
+    async def process_graph_api(self, post):
         account, token, base = account_config(post["account"], post["owner"])
         target = str(account["ig_user_id"])
         if post["target_id"] and post["target_id"] != target:
@@ -306,8 +337,8 @@ class InstagramPublisher:
                 raise
             except Exception as exc:
                 if self.store.get(post["id"])["state"] not in {"uncertain", "approval"}:
-                    self.store.update(post["id"], state="failed", error=str(exc)[:500] if isinstance(exc, ValueError)
-                                      else "Instagram connection failed; inspect settings and retry")
+                    err_text = str(exc).strip() or type(exc).__name__
+                    self.store.update(post["id"], state="failed", error=err_text[:500])
                 message = f"Instagram {post['id']}: {self.store.get(post['id'])['error']}"
             else:
                 message = f"Published to Instagram · {post['id']} · media {media_id}"
@@ -315,3 +346,116 @@ class InstagramPublisher:
                 await notify(post, message)
             except Exception:
                 pass  # Publication state must not depend on Telegram notification delivery.
+
+
+class XTwitterPublisher:
+    """Processes queued publications for X (Twitter) destinations."""
+
+    def __init__(self, store: PublishStore, cfg=None):
+        self.store = store
+        self.cfg = cfg
+
+    async def process(self, post: dict) -> str:
+        handle = post["account"]
+        payload = json.loads(post["payload"])
+        paths = payload.get("paths", [])
+        if not paths:
+            raise ValueError("No video media path in publication payload")
+        video_path = Path(paths[0])
+        if not video_path.is_file():
+            raise ValueError(f"Publication video asset not found: {video_path}")
+        text = payload.get("caption") or payload.get("title") or "New clip"
+        alt = payload.get("title", "")
+        self.store.update(post["id"], state="publishing")
+
+        def submitting():
+            self.store.update(post["id"], state="publishing")
+
+        from .social_browsers import resolve_profile
+        profile_name = resolve_profile("twitter", handle, payload)
+        from .x_browser import XBrowser
+        async with XBrowser(self.cfg, profile_name=profile_name) as browser:
+            url = await browser.publish(handle, text, video_path, alt, submitting)
+
+        self.store.update(post["id"], state="published", media_id=url, published_at=time.time(), error="")
+        return url
+
+    async def run(self, notify):
+        self.store.recover(platform="twitter")
+        while True:
+            post = self.store.claim(platform="twitter")
+            if not post:
+                await asyncio.sleep(2)
+                continue
+            try:
+                url = await self.process(post)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                if self.store.get(post["id"])["state"] not in {"uncertain", "approval"}:
+                    self.store.update(post["id"], state="failed", error=str(exc)[:500])
+                message = f"X (Twitter) {post['id']}: {self.store.get(post['id'])['error']}"
+            else:
+                message = f"Published to X (Twitter) · {post['id']} · {url}"
+            try:
+                await notify(post, message)
+            except Exception:
+                pass
+
+
+
+class TikTokPublisher:
+    """Processes queued publications for TikTok destinations via isolated browser profiles."""
+
+    def __init__(self, store: PublishStore, cfg=None):
+        from .config import Config
+        self.store = store
+        self.cfg = cfg or Config.load()
+
+    async def process(self, post: dict) -> str:
+        handle = post["account"] or "clips"
+        payload = json.loads(post["payload"])
+        paths = payload.get("paths", [])
+        if not paths:
+            raise ValueError("No video media path in publication payload")
+        video_path = Path(paths[0])
+        if not video_path.is_file():
+            raise ValueError(f"Publication video asset not found: {video_path}")
+        caption = payload.get("caption") or payload.get("title") or "New clip"
+        alt = payload.get("title", "")
+        self.store.update(post["id"], state="publishing")
+
+        def submitting():
+            self.store.update(post["id"], state="publishing")
+
+        from .social_browsers import resolve_profile
+        profile_name = resolve_profile("tiktok", handle, payload)
+
+        from .tiktok_browser import TikTokBrowser
+        async with TikTokBrowser(self.cfg, profile_name=profile_name) as browser:
+            url = await browser.publish(handle, caption, video_path, alt, submitting)
+
+        self.store.update(post["id"], state="published", media_id=url, published_at=time.time(), error="")
+        return url
+
+    async def run(self, notify):
+        self.store.recover(platform="tiktok")
+        while True:
+            post = self.store.claim(platform="tiktok")
+            if not post:
+                await asyncio.sleep(2)
+                continue
+            try:
+                url = await self.process(post)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                if self.store.get(post["id"])["state"] not in {"uncertain", "approval"}:
+                    self.store.update(post["id"], state="failed", error=str(exc)[:500])
+                message = f"TikTok {post['id']}: {self.store.get(post['id'])['error']}"
+            else:
+                message = f"Published to TikTok · {post['id']} · {url}"
+            try:
+                await notify(post, message)
+            except Exception:
+                pass

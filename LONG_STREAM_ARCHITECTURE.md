@@ -34,7 +34,7 @@ The normal route explicitly allows YouTube, Twitch, Kick, Vimeo, Facebook, Insta
 | Twitch | `https://www.twitch.tv/videos/VIDEO_ID` or a public clip | Saved VOD/clip extraction |
 | Kick | `https://kick.com/CHANNEL/videos/UUID` or a public clip | Saved VOD/clip extraction; curl-cffi transport installed |
 | Other allowed platforms | A specific public video | Available extractor and seekable formats determine success |
-| Ongoing live channel | Channel URL while live | Rejected; this implementation does not record live streams |
+| Ongoing live stream | Live URL (YouTube, Twitch, Kick, Rumble) | Supported: Automatically clips past broadcast minutes/hours (DVR catch-up) or records live edge |
 | Expired, deleted, restricted or DRM media | Any URL | No access bypass or full-file fallback |
 
 Kick and Twitch have separate live and saved-video extractors. A saved broadcast must still be available from the host; a downloader cannot recover a missing VOD. This is why the bot asks for a specific VOD/clip URL. [Kick extractor](https://raw.githubusercontent.com/yt-dlp/yt-dlp/master/yt_dlp/extractor/kick.py), [Twitch extractor](https://raw.githubusercontent.com/yt-dlp/yt-dlp/master/yt_dlp/extractor/twitch.py), [Kick VOD help](https://help.kick.com/en/articles/14994284-my-vod-is-missing-or-not-appearing-after-my-stream).

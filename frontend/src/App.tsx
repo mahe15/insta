@@ -23,6 +23,7 @@ import {
   Link2,
   LockKeyhole,
   Menu,
+  MessageCircle,
   Play,
   Plus,
   Scissors,
@@ -56,11 +57,13 @@ import Project from "./Project";
 import Settings from "./Settings";
 import YouTubeAgent from "./YouTubeAgent";
 import FastCut from "./FastCut";
+import ChatClips from "./ChatClips";
 import { Carousels, MusicLibrary, Publishing } from "./Workspaces";
 
 const navigation = [
   { path: "/", label: "Studio", icon: LayoutGrid },
   { path: "/fast-cut", label: "Fast Cut", icon: Scissors },
+  { path: "/chat-clips", label: "Chat Clips", icon: MessageCircle },
   { path: "/youtube-agent", label: "YouTube Agent", icon: Film },
   { path: "/speed", label: "Speed Studio", icon: Zap },
   { path: "/x", label: "X Studio", icon: Send },
@@ -404,6 +407,7 @@ export default function App() {
             <Routes>
               <Route path="/" element={<Studio />} />
               <Route path="/fast-cut" element={<FastCut />} />
+              <Route path="/chat-clips" element={<ChatClips />} />
               <Route path="/project/:id" element={<Project />} />
               <Route path="/speed" element={<Speed />} />
               <Route path="/x" element={<XStudio />} />
@@ -618,6 +622,7 @@ function NewProject({
       const projectPrefs = {
         captions,
         style: captionStyle,
+        caption_preset: captionStyle,
         ...musicPrefs,
         ...rules,
         ...fastCutPrefs,
@@ -851,28 +856,63 @@ function NewProject({
             <>
               <div className="captions-style-row">
                 <span className="captions-style-label">Subtitle style</span>
-                <div className="captions-style-tabs" role="tablist">
-                  <button
-                    type="button"
-                    className={captionStyle === "studio" ? "chosen" : ""}
-                    onClick={() => setCaptionStyle("studio")}
+                <div className="captions-style-tabs" role="tablist" style={{ flexWrap: "wrap" }}>
+                  {[
+                    ["default", "Default (Anton)"],
+                    ["hormozi", "Hormozi"],
+                    ["pill", "Pill (Purple)"],
+                    ["lime", "Lime (Neon)"],
+                    ["oneword", "One Word"],
+                    ["clean", "Clean"],
+                    ["studio", "Studio"],
+                    ["bold", "Bold"],
+                    ["minimal", "Minimal"],
+                  ].map(([val, label]) => (
+                    <button
+                      key={val}
+                      type="button"
+                      className={captionStyle === val ? "chosen" : ""}
+                      onClick={() => setCaptionStyle(val)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <div style={{ marginTop: 4 }}>
+                  <select
+                    className="select-input"
+                    value={captionStyle}
+                    onChange={(e) => setCaptionStyle(e.target.value)}
+                    style={{
+                      width: "100%",
+                      padding: "6px 10px",
+                      fontSize: "12px",
+                      borderRadius: "6px",
+                      background: "var(--surface-1, rgba(0, 0, 0, 0.25))",
+                      border: "1px solid var(--border, rgba(255, 255, 255, 0.08))",
+                      color: "inherit"
+                    }}
                   >
-                    Studio (Mint)
-                  </button>
-                  <button
-                    type="button"
-                    className={captionStyle === "bold" ? "chosen" : ""}
-                    onClick={() => setCaptionStyle("bold")}
-                  >
-                    Bold (Yellow)
-                  </button>
-                  <button
-                    type="button"
-                    className={captionStyle === "minimal" ? "chosen" : ""}
-                    onClick={() => setCaptionStyle("minimal")}
-                  >
-                    Minimal (White)
-                  </button>
+                    <option value="default">Default · Anton yellow pop</option>
+                    <option value="hormozi">Hormozi · Word reveal & shadow</option>
+                    <option value="pill">Pill · Purple highlight box</option>
+                    <option value="lime">Lime · High-contrast neon green box</option>
+                    <option value="oneword">One Word · Single word pop</option>
+                    <option value="clean">Clean · Soft modern shadow</option>
+                    <option value="studio">Studio · Mint cyan pop</option>
+                    <option value="bold">Bold · Yellow highlight</option>
+                    <option value="minimal">Minimal · Clean white</option>
+                    <option value="tiktok">TikTok · Red accent</option>
+                    <option value="reels">Reels · Pink accent</option>
+                    <option value="shorts">Shorts · Red pop</option>
+                    <option value="gold">Gold · Glow accent</option>
+                    <option value="neon">Neon · Green glow</option>
+                    <option value="cyber">Cyber · Cyan glow</option>
+                    <option value="beast">Beast · Impact yellow</option>
+                    <option value="boxed">Boxed · Purple border</option>
+                    <option value="karaoke">Karaoke · Coral</option>
+                    <option value="classic">Classic · Verdana subtle</option>
+                  </select>
                 </div>
               </div>
               <div className="captions-on-banner">

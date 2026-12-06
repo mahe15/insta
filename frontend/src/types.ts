@@ -28,9 +28,25 @@ export type Preferences = {
   export_quality: string;
   auto_render: boolean;
   layout: string;
+  caption_preset?: string;
+  punch_in?: boolean;
+  punch_in_zoom?: number;
+  hook_banner?: boolean;
+  hook_banner_text?: string;
+  hook_banner_style?: string;
+  hook_banner_position?: string;
+  loudnorm?: boolean;
+  split_layout?: boolean;
+  screencast_layout?: boolean;
+  active_speaker_cut?: boolean;
+  live_mode?: "past" | "live_edge";
+  live_past_minutes?: number;
+  live_capture_minutes?: number;
+  live_from_start?: boolean;
   fast_cut?: boolean;
   fast_cut_duration?: number;
   fast_cut_skip_intro?: boolean;
+  fast_cut_top_text?: string;
   music: boolean;
   music_ducking: boolean;
   music_override?: string | null;
@@ -65,6 +81,7 @@ export type ClipPublication = {
   account: string;
   state: string;
   media_id?: string | null;
+  url?: string | null;
   error?: string;
   published_at?: number | null;
   due?: number | null;
@@ -132,6 +149,7 @@ export type Job = {
   rendered: number;
   cover: string | null;
   duration: number | null;
+  is_live?: boolean;
   coverage: Coverage;
   provider: string;
   analysis?: { title: string; clips: Clip[]; coverage: Coverage };
@@ -217,7 +235,8 @@ export type Publication = {
   caption: string;
   automatic: boolean;
   review_note: string;
-  platform?: "instagram" | "youtube";
+  platform?: "instagram" | "youtube" | "twitter" | "x" | string;
+  url?: string | null;
   media: { url: string; video: boolean }[];
 };
 export type Music = {

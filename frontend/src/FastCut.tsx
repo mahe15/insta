@@ -39,6 +39,7 @@ export default function FastCut() {
   // Fast Cut Parameters
   const [duration, setDuration] = useState<number>(boot.preferences.fast_cut_duration ?? 90);
   const [skipIntro, setSkipIntro] = useState<boolean>(boot.preferences.fast_cut_skip_intro ?? false);
+  const [topText, setTopText] = useState<string>(boot.preferences.fast_cut_top_text || "Guess The Movi name");
   const [captions, setCaptions] = useState<boolean>(boot.preferences.captions ?? true);
   const [captionStyle, setCaptionStyle] = useState<string>(boot.preferences.style || "studio");
 
@@ -68,10 +69,12 @@ export default function FastCut() {
         fast_cut: true,
         fast_cut_duration: duration,
         fast_cut_skip_intro: skipIntro,
+        fast_cut_top_text: topText.trim() || "Guess The Movi name",
         layout: "four_three_hook",
         clipping_mode: "audio_first",
         captions,
         style: captionStyle,
+        caption_preset: captionStyle,
         clips: 250, // allow up to 250 sequential parts
       };
 
@@ -287,21 +290,47 @@ export default function FastCut() {
                 />
               </div>
 
+              {/* Top Banner Text Header */}
+              <div className="fast-cut-param-row">
+                <div className="param-label-group">
+                  <div className="param-title">
+                    <Sparkles size={14} />
+                    <span>Top Banner Text (Golden Yellow · Sequel Font)</span>
+                  </div>
+                  <small>
+                    Custom header rendered in rich golden yellow with Sequel font in the upper black margin.
+                  </small>
+                </div>
+                <div className="param-controls" style={{ minWidth: "260px" }}>
+                  <input
+                    type="text"
+                    className="input"
+                    value={topText}
+                    onChange={(e) => setTopText(e.target.value)}
+                    placeholder="Guess The Movi name"
+                    maxLength={120}
+                  />
+                </div>
+              </div>
+
               {/* Aspect Ratio & Hook Framing Info */}
               <div className="fast-cut-framing-preview">
                 <div className="framing-diagram-wrap">
                   <div className="mini-four-three-diagram">
-                    <span className="diagram-header">Part 1</span>
+                    <span className="diagram-top-text">
+                      {topText || "Guess The Movi name"}
+                    </span>
                     <div className="diagram-screen">4:3 Video Frame</div>
-                    <span className="diagram-captions">Captions</span>
+                    <span className="diagram-bottom-text">Part-1</span>
                   </div>
                 </div>
                 <div className="framing-explainer">
-                  <strong>4:3 Crop Ratio with Top Header Banners</strong>
+                  <strong>Full HD 1080p · 4:3 Centered Crop · Enhanced Cinematic Colors</strong>
                   <p>
-                    Every clip is cropped to <strong>4:3 ratio (1080×810)</strong> centered on a
-                    9:16 vertical canvas. The top banner automatically renders <code>Part 1</code>, <code>Part 2</code>, etc.
-                    directly above the clip, leaving the bottom area for word-level subtitles.
+                    Every clip is rendered in <strong>1080p Full HD</strong> with high bitrate master encoding,
+                    rock-solid centered 4:3 crop (1080×810), enhanced color grading, and crisp detail.
+                    The top banner displays <code style={{ color: "#ffd410" }}>{topText || "Guess The Movi name"}</code> in golden yellow,
+                    and the bottom banner displays <code style={{ color: "#ffffff" }}>Part-1</code>, <code>Part-2</code>, etc. in bold white using the <strong>Sequel</strong> font.
                   </p>
                   <div className="caption-sub-toggle">
                     <Switch
@@ -309,6 +338,34 @@ export default function FastCut() {
                       onChange={setCaptions}
                       label="Include animated word captions"
                     />
+                    {captions && (
+                      <div style={{ marginTop: 8 }}>
+                        <select
+                          className="select-input"
+                          value={captionStyle}
+                          onChange={(e) => setCaptionStyle(e.target.value)}
+                          style={{
+                            width: "100%",
+                            padding: "6px 10px",
+                            fontSize: "12px",
+                            borderRadius: "6px",
+                            background: "var(--surface-1, rgba(0, 0, 0, 0.25))",
+                            border: "1px solid var(--border, rgba(255, 255, 255, 0.08))",
+                            color: "inherit"
+                          }}
+                        >
+                          <option value="studio">Studio · Mint cyan pop</option>
+                          <option value="default">Default · Anton yellow pop</option>
+                          <option value="hormozi">Hormozi · Word reveal & shadow</option>
+                          <option value="pill">Pill · Purple highlight box</option>
+                          <option value="lime">Lime · High-contrast neon green box</option>
+                          <option value="oneword">One Word · Single word pop</option>
+                          <option value="clean">Clean · Soft modern shadow</option>
+                          <option value="bold">Bold · Yellow highlight</option>
+                          <option value="minimal">Minimal · Clean white</option>
+                        </select>
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>
